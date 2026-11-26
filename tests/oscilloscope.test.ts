@@ -4,10 +4,22 @@ import { RenderContext } from '../src/rendering/types';
 import { PALETTES } from '../src/presets/palettes';
 
 describe('OscilloscopeRenderer', () => {
+  it('finds rising-edge zero-crossing trigger offset accurately', () => {
+    const renderer = new OscilloscopeRenderer();
+    const wave = new Float32Array(256);
+    // Start negative then cross zero upward cleanly at index 20
+    for (let i = 0; i < 256; i++) {
+      wave[i] = Math.sin(((i - 20) / 64) * Math.PI * 2);
+    }
+    const triggerIdx = renderer.findTriggerOffset(wave, true);
+    expect(triggerIdx).toBeGreaterThanOrEqual(19);
+    expect(triggerIdx).toBeLessThanOrEqual(21);
+    expect(renderer.findTriggerOffset(wave, false)).toBe(0);
+  });
+
   it('instantiates and renders all 10 oscilloscope modes without throwing', () => {
     const renderer = new OscilloscopeRenderer();
 
-    // Mock CanvasRenderingContext2D
     const ctxMock = {
       save: () => {},
       restore: () => {},
@@ -15,6 +27,7 @@ describe('OscilloscopeRenderer', () => {
       closePath: () => {},
       moveTo: () => {},
       lineTo: () => {},
+      quadraticCurveTo: () => {},
       stroke: () => {},
       fill: () => {},
       arc: () => {},
@@ -25,7 +38,16 @@ describe('OscilloscopeRenderer', () => {
     } as unknown as CanvasRenderingContext2D;
 
     const modes = [
-      'classic', 'mirror', 'double', 'circular', 'radial', 'spiral', 'tunnel', 'lissajous', 'orbital', 'fluid'
+      'classic',
+      'mirror',
+      'double',
+      'circular',
+      'radial',
+      'spiral',
+      'tunnel',
+      'lissajous',
+      'orbital',
+      'fluid',
     ] as const;
 
     const sampleWaveform = new Float32Array(1024);
@@ -40,6 +62,8 @@ describe('OscilloscopeRenderer', () => {
         height: 1080,
         analysis: {
           waveform: sampleWaveform,
+          waveformLeft: sampleWaveform,
+          waveformRight: sampleWaveform,
           frequencyData: new Uint8Array(1024),
           frequencyDataNormalized: new Float32Array(1024),
           bass: 0.8,
@@ -51,7 +75,7 @@ describe('OscilloscopeRenderer', () => {
           rms: 0.65,
           beat: true,
           beatStrength: 0.9,
-          timestamp: 5.2
+          timestamp: 5.2,
         },
         colors: PALETTES.neon,
         effects: {
@@ -67,13 +91,14 @@ describe('OscilloscopeRenderer', () => {
           rotationSpeed: 0.1,
           pulseIntensity: 1.2,
           cameraShake: true,
-          transparentBg: false
+          transparentBg: false,
         },
         oscilloscopeConfig: {
           mode,
           waveHeight: 1.8,
           thickness: 3.5,
           density: 2,
+          triggerStabilize: true,
           fill: true,
           fillOpacity: 0.2,
           glowStrength: 0.8,
@@ -89,10 +114,10 @@ describe('OscilloscopeRenderer', () => {
               thickness: 2,
               amplitude: 1.2,
               verticalOffset: 0,
-              rotation: 0,
-              opacity: 0.8
-            }
-          ]
+              rotation: 15,
+              opacity: 0.8,
+            },
+          ],
         },
         reactivity: {
           smoothing: 0.75,
@@ -102,10 +127,10 @@ describe('OscilloscopeRenderer', () => {
           trebleInfluence: 1.2,
           beatInfluence: 1.5,
           attack: 0.8,
-          decay: 0.3
+          decay: 0.3,
         },
         time: 5.2,
-        deltaTime: 0.016
+        deltaTime: 0.016,
       };
 
       expect(() => renderer.render(renderContext)).not.toThrow();

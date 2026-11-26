@@ -5,20 +5,26 @@ export interface AudioAnalysis {
   frequencyData: Uint8Array;
   frequencyDataNormalized: Float32Array;
 
-  bass: number;        // 20Hz - 150Hz (0.0 -> 1.0)
-  lowMid: number;      // 150Hz - 400Hz (0.0 -> 1.0)
-  mid: number;         // 400Hz - 2000Hz (0.0 -> 1.0)
-  highMid: number;     // 2000Hz - 6000Hz (0.0 -> 1.0)
-  treble: number;      // 6000Hz - 20000Hz (0.0 -> 1.0)
+  bass: number;              // 20Hz - 150Hz (0.0 -> 1.0)
+  lowMid: number;            // 150Hz - 400Hz (0.0 -> 1.0)
+  mid: number;               // 400Hz - 2000Hz (0.0 -> 1.0)
+  highMid: number;           // 2000Hz - 6000Hz (0.0 -> 1.0)
+  treble: number;            // 6000Hz - 20000Hz (0.0 -> 1.0)
 
-  volume: number;      // Instantaneous peak/volume (0.0 -> 1.0)
-  rms: number;         // Root Mean Square loudness (0.0 -> 1.0)
+  volume: number;            // Instantaneous peak/volume (0.0 -> 1.0)
+  rms: number;               // Root Mean Square loudness (0.0 -> 1.0)
+  rmsLeft?: number;          // True Left channel RMS (0.0 -> 1.0)
+  rmsRight?: number;         // True Right channel RMS (0.0 -> 1.0)
+  stereoCorrelation?: number;// Phase correlation (-1.0 out-of-phase -> +1.0 mono)
+  spectralCentroid?: number; // Brightness center of mass (0.0 -> 1.0)
 
-  beat: boolean;       // Instantaneous beat onset flag
-  beatStrength: number;// Normalized beat transient intensity (0.0 -> 1.0)
+  beat: boolean;             // Instantaneous beat onset flag
+  beatStrength: number;      // Normalized beat transient intensity (0.0 -> 1.0)
 
-  timestamp: number;   // Performance timing / audio playback time
+  timestamp: number;         // Performance timing / audio playback time
 }
+
+export type DemoTrackId = 'synthwave' | 'xy-harmonics' | 'bass-lab';
 
 export type VisualizerType =
   | 'xy-oscilloscope'  // FLAGSHIP: Dedicated XY Oscilloscope / Lissajous Visualizer
@@ -96,54 +102,54 @@ export interface XYLayerConfig {
 export interface XYOscilloscopeConfig {
   sourceMode: XYSignalSource;
   beamStyle: XYBeamStyle;
-  
+
   // Mathematical Lissajous Parameters
   freqRatioX: number;             // e.g. 1.0, 2.0, 3.0...
   freqRatioY: number;             // e.g. 1.0, 2.0, 3.0, 4.0, 5.0...
   ratioPreset: string;            // '1:1', '1:2', '2:3', '3:4', '3:5', '4:5', '5:6', '5:7', '7:8', 'custom'
   reactiveFrequencyRatio: boolean;// whether audio smoothly shifts the ratio
-  
+
   // Phase & Amplitude
   phaseX: number;                 // 0 -> 2*PI
   phaseY: number;                 // 0 -> 2*PI
   phaseSpeed: number;             // auto-animation speed (-2.0 -> 2.0)
   reactivePhase: boolean;         // audio (bass/mid) advances phase
-  
+
   ampX: number;                   // 0.1 -> 3.0
   ampY: number;                   // 0.1 -> 3.0
   overallScale: number;           // 0.2 -> 3.0
-  
+
   // Dynamics & Velocity
   thickness: number;              // 1.0 -> 15.0 px
   reactiveLineWidth: boolean;     // bass/treble modulates line thickness
-  velocityModulation: boolean;    // velocity modulates brightness/glow/width
-  
+  velocityModulation: boolean;    // velocity modulates phosphor dwell brightness/width
+
   // Distortion & Geometry
   distortionType: XYDistortionType;
   distortionAmount: number;       // 0.0 -> 1.0
   polarMode: boolean;             // Cartesian -> Polar mapping
   polarRings: number;             // 1 -> 8
-  
+
   // Symmetry & Kaleidoscope
   symmetry: XYSymmetryMode;
   kaleidoscope: boolean;
-  
+
   // Visual Effects & Beam
   glowIntensity: number;          // 0.0 -> 2.0
   glowRadius: number;             // 5 -> 60 px
   trailPersistence: number;       // 0.0 -> 0.98
   beamDecay: number;              // electron phosphor fade
-  
+
   // Color & Gradient
   gradientAlongCurve: boolean;
   gradientStartColor: string;
   gradientMidColor: string;
   gradientEndColor: string;
-  
+
   // Particle Emission
   particleEmission: boolean;
   particleRate: number;           // 10 -> 200
-  
+
   // Camera / View Transform
   zoom: number;                   // 0.5 -> 3.0
   panX: number;                   // -300 -> 300
@@ -151,10 +157,10 @@ export interface XYOscilloscopeConfig {
   rotation: number;               // 0 -> 360 deg
   rotationSpeed: number;          // -2.0 -> 2.0
   beatRotationImpulse: boolean;
-  
+
   // Multi-layer
   layers: XYLayerConfig[];
-  
+
   // Generative Morphing
   generativeMode: boolean;
   generativeMorphSpeed: number;   // 0.1 -> 2.0
@@ -176,7 +182,7 @@ export interface EffectsConfig {
   blur: number;                // 0 -> 20 px
   chromaticAberration: number; // 0.0 -> 1.0
   distortion: number;          // 0.0 -> 1.0
-  noise: number;               // 0.0 -> 1.0
+  noise: number;               // 0.0 -> 1.0 (CRT scanlines & grain)
   particles: boolean;          // overlay particles
   particleCount: number;       // 50 -> 500
   symmetry: number;            // 1, 2, 4, 6, 8
@@ -214,7 +220,8 @@ export interface OscilloscopeConfig {
   mode: OscilloscopeMode;
   waveHeight: number;        // amplitude multiplier (0.1 -> 5.0)
   thickness: number;         // line width in pixels (1 -> 15)
-  density: number;           // sample resolution step
+  density: number;           // sample resolution step (1 -> 8)
+  triggerStabilize?: boolean;// rising-edge zero-crossing lock
   layers: WaveformLayer[];
   fill: boolean;             // whether to fill below curve
   fillOpacity: number;
@@ -241,12 +248,14 @@ export interface AudioTrackInfo {
   sampleRate: number;
   channels: number;
   sourceType: 'file' | 'synth' | 'mic';
+  demoId?: DemoTrackId;
 }
 
 export interface ExportSettings {
   resolution: { width: number; height: number; label: string; aspect: string };
   fps: 24 | 30 | 60;
-  format: 'webm' | 'png-sequence';
+  format: 'webm' | 'mp4';
+  bitrateMbps?: number;
   duration: number;
   transparent: boolean;
 }

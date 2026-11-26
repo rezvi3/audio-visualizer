@@ -1,18 +1,36 @@
 import { ExportSettings } from '../types';
 import { audioEngine } from '../audio/AudioEngine';
+import { getActiveVisualizerEngine } from '../rendering/VisualizerEngine';
+import { useAudioStore } from '../state/useAudioStore';
 
 export class ExportEngine {
   private mediaRecorder: MediaRecorder | null = null;
   private recordedChunks: Blob[] = [];
   private isRecording = false;
+  private activeMimeType = 'video/webm';
+
+  public static isMp4Supported(): boolean {
+    if (typeof MediaRecorder === 'undefined') return false;
+    return (
+      MediaRecorder.isTypeSupported('video/mp4;codecs=avc1.42E01E,mp4a.40.2') ||
+      MediaRecorder.isTypeSupported('video/mp4')
+    );
+  }
+
+  public getOutputExtension(): 'webm' | 'mp4' {
+    return this.activeMimeType.includes('mp4') ? 'mp4' : 'webm';
+  }
 
   public async startRecording(
     canvas: HTMLCanvasElement,
-    settings: ExportSettings,
-    onProgress?: (timeElapsed: number, duration: number) => void
+    settings: ExportSettings
   ): Promise<void> {
     if (this.isRecording) return;
     this.recordedChunks = [];
+
+    // Lock VisualizerEngine internal pixel dimensions to exact selected export resolution
+    const engine = getActiveVisualizerEngine();
+    engine?.lockExportResolution(settings.resolution.width, settings.resolution.height);
 
     // Capture canvas stream at specified FPS
     const canvasStream = canvas.captureStream(settings.fps);
@@ -27,30 +45,42 @@ export class ExportEngine {
 
     const combinedStream = new MediaStream(combinedTracks);
 
-    // Check supported mime types
-    const mimeTypes = [
-      'video/webm;codecs=vp9,opus',
-      'video/webm;codecs=vp8,opus',
-      'video/webm',
-    ];
+    // Negotiate optimal container & codec (note: alpha channel requires WebM VP9/VP8)
+    const wantMp4 = settings.format === 'mp4' && !settings.transparent;
+    const candidateMimes = wantMp4
+      ? [
+          'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+          'video/mp4',
+          'video/webm;codecs=vp9,opus',
+          'video/webm',
+        ]
+      : [
+          'video/webm;codecs=vp9,opus',
+          'video/webm;codecs=vp8,opus',
+          'video/webm',
+        ];
+
     let selectedMime = '';
-    for (const mime of mimeTypes) {
+    for (const mime of candidateMimes) {
       if (MediaRecorder.isTypeSupported(mime)) {
         selectedMime = mime;
         break;
       }
     }
+    this.activeMimeType = selectedMime || 'video/webm';
 
+    const bps = (settings.bitrateMbps || 16) * 1_000_000;
     const options: MediaRecorderOptions = {
       mimeType: selectedMime || undefined,
-      videoBitsPerSecond: 12000000 // 12 Mbps for studio quality
+      videoBitsPerSecond: bps,
     };
 
     try {
       this.mediaRecorder = new MediaRecorder(combinedStream, options);
     } catch (e) {
-      console.warn('Fallback to basic MediaRecorder', e);
+      console.warn('Fallback to default MediaRecorder options', e);
       this.mediaRecorder = new MediaRecorder(combinedStream);
+      this.activeMimeType = this.mediaRecorder.mimeType || 'video/webm';
     }
 
     this.mediaRecorder.ondataavailable = (event) => {
@@ -60,27 +90,38 @@ export class ExportEngine {
     };
 
     this.isRecording = true;
-    this.mediaRecorder.start(250); // Slice every 250ms
+    this.mediaRecorder.start(250);
 
-    // Seek to start and play
-    audioEngine.seek(0);
-    audioEngine.play();
+    // Restart audio from beginning and keep Zustand transport store synchronized
+    if (useAudioStore.getState().audioSourceType !== 'mic') {
+      audioEngine.seek(0);
+      audioEngine.play();
+      useAudioStore.getState().setIsPlaying(true);
+    }
   }
 
   public stopRecording(): Promise<Blob> {
     return new Promise((resolve, reject) => {
       if (!this.mediaRecorder || !this.isRecording) {
+        getActiveVisualizerEngine()?.unlockExportResolution();
         return reject(new Error('No active recording'));
       }
 
-      this.mediaRecorder.onstop = () => {
+      const recorder = this.mediaRecorder;
+      recorder.onstop = () => {
         this.isRecording = false;
-        audioEngine.pause();
-        const blob = new Blob(this.recordedChunks, { type: this.mediaRecorder?.mimeType || 'video/webm' });
+        getActiveVisualizerEngine()?.unlockExportResolution();
+        if (useAudioStore.getState().audioSourceType !== 'mic') {
+          audioEngine.pause();
+          useAudioStore.getState().setIsPlaying(false);
+        }
+        const blob = new Blob(this.recordedChunks, {
+          type: recorder.mimeType || this.activeMimeType || 'video/webm',
+        });
         resolve(blob);
       };
 
-      this.mediaRecorder.stop();
+      recorder.stop();
     });
   }
 

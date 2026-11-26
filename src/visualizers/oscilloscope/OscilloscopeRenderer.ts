@@ -6,24 +6,47 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
   private tunnelRings: { radius: number; speed: number; alpha: number }[] = [];
 
   constructor() {
-    // Initialize tunnel ring layers
     for (let i = 0; i < 8; i++) {
       this.tunnelRings.push({
         radius: (i + 1) * 35,
         speed: 1.2 + i * 0.3,
-        alpha: (8 - i) / 8
+        alpha: (8 - i) / 8,
       });
     }
   }
 
+  /**
+   * Rising-edge zero-crossing trigger alignment so periodic waveforms lock rock-steady
+   * horizontally like an analog hardware oscilloscope.
+   */
+  public findTriggerOffset(waveform: Float32Array, stabilize = true): number {
+    if (!stabilize || waveform.length < 64) return 0;
+    const searchLimit = Math.floor(waveform.length * 0.45);
+    let bestIdx = 0;
+    let bestSlope = -1;
+
+    for (let i = 2; i < searchLimit; i++) {
+      const prev = waveform[i - 1];
+      const curr = waveform[i];
+      if (prev <= 0 && curr > 0) {
+        const slope = curr - prev;
+        if (slope > bestSlope) {
+          bestSlope = slope;
+          bestIdx = i;
+          if (slope > 0.08) break; // strong clean rising edge found early
+        }
+      }
+    }
+    return bestIdx;
+  }
+
   public render(rc: RenderContext): void {
-    const { ctx, width, height, analysis, colors, effects, oscilloscopeConfig, time, deltaTime } = rc;
+    const { ctx, analysis, colors, effects, oscilloscopeConfig, deltaTime } = rc;
     this.phase += deltaTime * 2.0;
 
-    const { mode, waveHeight, thickness, layers, fill, fillOpacity, glowStrength, radialRadius, spiralTightness } = oscilloscopeConfig;
-    const { waveform, bass, mid, treble, beat, beatStrength } = analysis;
+    const { mode, layers, glowStrength, radialRadius, spiralTightness } = oscilloscopeConfig;
+    const { bass, mid, treble, beat, beatStrength } = analysis;
 
-    // Reactivity scale multipliers
     const pulseScale = 1.0 + (beat ? beatStrength * 0.35 * effects.pulseIntensity : 0);
     const bassScale = 1.0 + bass * 0.8;
     const midHarmonic = mid * 0.3;
@@ -31,7 +54,6 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
 
     ctx.save();
 
-    // Setup glow
     const totalGlow = (effects.glow + glowStrength) * 0.5;
     if (totalGlow > 0.05) {
       ctx.shadowBlur = totalGlow * 25;
@@ -40,19 +62,18 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
       ctx.shadowBlur = 0;
     }
 
-    // Render based on selected oscilloscope mode
     switch (mode) {
       case 'classic':
         this.renderClassic(rc, pulseScale * bassScale, midHarmonic, trebleJitter);
         break;
       case 'mirror':
-        this.renderMirror(rc, pulseScale * bassScale, midHarmonic, trebleJitter);
+        this.renderMirror(rc, pulseScale * bassScale, midHarmonic);
         break;
       case 'double':
-        this.renderDouble(rc, pulseScale * bassScale, midHarmonic, trebleJitter);
+        this.renderDouble(rc, pulseScale * bassScale);
         break;
       case 'circular':
-        this.renderCircular(rc, radialRadius * pulseScale, bassScale, trebleJitter);
+        this.renderCircular(rc, radialRadius * pulseScale, bassScale);
         break;
       case 'radial':
         this.renderRadial(rc, radialRadius * pulseScale, bassScale);
@@ -74,7 +95,6 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
         break;
     }
 
-    // Render additional user configured waveform layers
     if (layers && layers.length > 0) {
       for (const layer of layers) {
         if (layer.enabled) {
@@ -86,15 +106,18 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
     ctx.restore();
   }
 
-  // MODE 1: CLASSIC HORIZONTAL OSCILLOSCOPE
+  // MODE 1: CLASSIC HORIZONTAL OSCILLOSCOPE (WITH RISING-EDGE TRIGGER)
   private renderClassic(rc: RenderContext, scaleY: number, harmonic: number, jitter: number) {
     const { ctx, width, height, analysis, colors, oscilloscopeConfig } = rc;
     const { waveform } = analysis;
-    const { waveHeight, thickness, fill, fillOpacity } = oscilloscopeConfig;
+    const { waveHeight, thickness, density, fill, fillOpacity, triggerStabilize } =
+      oscilloscopeConfig;
 
     const centerY = height / 2;
-    const step = Math.max(1, Math.floor(waveform.length / width));
-    const amp = (height * 0.28) * waveHeight * scaleY;
+    const amp = height * 0.28 * waveHeight * scaleY;
+    const stepPx = Math.max(1, Math.min(8, density || 2));
+    const triggerOffset = this.findTriggerOffset(waveform, triggerStabilize !== false);
+    const usableWindow = Math.max(64, waveform.length - triggerOffset);
 
     ctx.lineWidth = thickness;
     ctx.strokeStyle = colors.primary;
@@ -103,20 +126,20 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
 
     ctx.beginPath();
     let firstX = 0;
-    let firstY = centerY;
 
-    for (let x = 0; x < width; x += 2) {
-      const sampleIdx = Math.min(waveform.length - 1, Math.floor((x / width) * waveform.length));
+    for (let x = 0; x <= width; x += stepPx) {
+      const sampleIdx = Math.min(
+        waveform.length - 1,
+        triggerOffset + Math.floor((x / width) * (usableWindow - 1))
+      );
       let sample = waveform[sampleIdx];
 
-      // Add harmonic & treble micro-structure
-      sample += Math.sin(x * 0.05 + this.phase * 3) * harmonic * 0.2;
-      sample += (Math.random() * 2 - 1) * jitter * 0.05;
+      sample += Math.sin(x * 0.05 + this.phase * 3) * harmonic * 0.16;
+      sample += Math.sin(x * 0.37 + this.phase * 9) * jitter * 0.035;
 
       const y = centerY + sample * amp;
       if (x === 0) {
         firstX = x;
-        firstY = y;
         ctx.moveTo(x, y);
       } else {
         ctx.lineTo(x, y);
@@ -124,7 +147,6 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
     }
     ctx.stroke();
 
-    // Optional translucent fill under waveform
     if (fill) {
       ctx.lineTo(width, centerY);
       ctx.lineTo(firstX, centerY);
@@ -137,31 +159,39 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
   }
 
   // MODE 2: MIRROR OSCILLOSCOPE
-  private renderMirror(rc: RenderContext, scaleY: number, harmonic: number, jitter: number) {
+  private renderMirror(rc: RenderContext, scaleY: number, harmonic: number) {
     const { ctx, width, height, analysis, colors, oscilloscopeConfig } = rc;
     const { waveform } = analysis;
-    const { waveHeight, thickness, fill, fillOpacity } = oscilloscopeConfig;
+    const { waveHeight, thickness, density, fill, fillOpacity, triggerStabilize } =
+      oscilloscopeConfig;
 
     const centerY = height / 2;
-    const amp = (height * 0.22) * waveHeight * scaleY;
+    const amp = height * 0.22 * waveHeight * scaleY;
+    const stepPx = Math.max(1, Math.min(8, density || 2));
+    const triggerOffset = this.findTriggerOffset(waveform, triggerStabilize !== false);
+    const usableWindow = Math.max(64, waveform.length - triggerOffset);
 
     ctx.lineWidth = thickness;
     ctx.strokeStyle = colors.primary;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // Top wave
     ctx.beginPath();
-    for (let x = 0; x < width; x += 2) {
-      const idx = Math.floor((x / width) * waveform.length);
+    for (let x = 0; x <= width; x += stepPx) {
+      const idx = Math.min(
+        waveform.length - 1,
+        triggerOffset + Math.floor((x / width) * (usableWindow - 1))
+      );
       const sample = Math.abs(waveform[idx]) + Math.sin(x * 0.04 + this.phase) * harmonic * 0.15;
       const y = centerY - sample * amp;
       if (x === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
-    // Bottom wave (reversed)
-    for (let x = width; x >= 0; x -= 2) {
-      const idx = Math.floor((x / width) * waveform.length);
+    for (let x = width; x >= 0; x -= stepPx) {
+      const idx = Math.min(
+        waveform.length - 1,
+        triggerOffset + Math.floor((x / width) * (usableWindow - 1))
+      );
       const sample = Math.abs(waveform[idx]) + Math.sin(x * 0.04 + this.phase) * harmonic * 0.15;
       const y = centerY + sample * amp;
       ctx.lineTo(x, y);
@@ -181,35 +211,42 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
     }
   }
 
-  // MODE 3: DOUBLE WAVE
-  private renderDouble(rc: RenderContext, scaleY: number, harmonic: number, jitter: number) {
+  // MODE 3: DOUBLE WAVE (STEREO L/R OR PHASE OFFSET)
+  private renderDouble(rc: RenderContext, scaleY: number) {
     const { ctx, width, height, analysis, colors, oscilloscopeConfig } = rc;
-    const { waveform } = analysis;
-    const { waveHeight, thickness } = oscilloscopeConfig;
+    const { waveform, waveformLeft, waveformRight } = analysis;
+    const { waveHeight, thickness, density, triggerStabilize } = oscilloscopeConfig;
 
+    const waveA = waveformLeft || waveform;
+    const waveB = waveformRight || waveform;
     const centerY = height / 2;
-    const amp = (height * 0.24) * waveHeight * scaleY;
+    const amp = height * 0.24 * waveHeight * scaleY;
+    const stepPx = Math.max(1, Math.min(8, density || 2));
+    const triggerOffset = this.findTriggerOffset(waveA, triggerStabilize !== false);
+    const usableWindow = Math.max(64, waveA.length - triggerOffset);
 
-    // Primary wave
     ctx.lineWidth = thickness;
     ctx.strokeStyle = colors.primary;
     ctx.beginPath();
-    for (let x = 0; x < width; x += 2) {
-      const idx = Math.floor((x / width) * waveform.length);
-      const y = centerY + waveform[idx] * amp;
+    for (let x = 0; x <= width; x += stepPx) {
+      const idx = Math.min(
+        waveA.length - 1,
+        triggerOffset + Math.floor((x / width) * (usableWindow - 1))
+      );
+      const y = centerY + waveA[idx] * amp;
       if (x === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
     ctx.stroke();
 
-    // Offset secondary phase inverted wave
     ctx.strokeStyle = colors.secondary;
-    ctx.lineWidth = Math.max(1, thickness * 0.7);
+    ctx.lineWidth = Math.max(1, thickness * 0.72);
     ctx.beginPath();
-    const phaseOffset = Math.floor(waveform.length * 0.08);
-    for (let x = 0; x < width; x += 2) {
-      const idx = (Math.floor((x / width) * waveform.length) + phaseOffset) % waveform.length;
-      const y = centerY - waveform[idx] * amp * 0.85;
+    const phaseOffset = waveformRight ? 0 : Math.floor(waveB.length * 0.08);
+    for (let x = 0; x <= width; x += stepPx) {
+      const idx =
+        (triggerOffset + Math.floor((x / width) * (usableWindow - 1)) + phaseOffset) % waveB.length;
+      const y = centerY - waveB[idx] * amp * 0.88;
       if (x === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
@@ -217,7 +254,7 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
   }
 
   // MODE 4: CIRCULAR OSCILLOSCOPE
-  private renderCircular(rc: RenderContext, baseRadius: number, bassScale: number, jitter: number) {
+  private renderCircular(rc: RenderContext, baseRadius: number, bassScale: number) {
     const { ctx, width, height, analysis, colors, oscilloscopeConfig } = rc;
     const { waveform } = analysis;
     const { waveHeight, thickness, fill, fillOpacity } = oscilloscopeConfig;
@@ -232,10 +269,12 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
 
     const pointsCount = Math.min(720, waveform.length);
     for (let i = 0; i <= pointsCount; i++) {
-      const idx = (i % pointsCount);
+      const idx = i % pointsCount;
       const angle = (idx / pointsCount) * Math.PI * 2 - Math.PI / 2;
-      const sample = waveform[Math.floor((idx / pointsCount) * waveform.length)];
-      const r = baseRadius + sample * amp;
+      // Blend wrap seam cleanly so the ring never has a discontinuous notch at 12 o'clock
+      const rawSample = waveform[Math.floor((idx / pointsCount) * waveform.length)];
+      const seamBlend = Math.sin((idx / pointsCount) * Math.PI);
+      const r = baseRadius + rawSample * amp * (0.25 + 0.75 * seamBlend);
 
       const px = cx + Math.cos(angle) * r;
       const py = cy + Math.sin(angle) * r;
@@ -260,7 +299,7 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
   // MODE 5: RADIAL STARBURST
   private renderRadial(rc: RenderContext, baseRadius: number, bassScale: number) {
     const { ctx, width, height, analysis, colors, oscilloscopeConfig } = rc;
-    const { waveform, bass } = analysis;
+    const { waveform } = analysis;
     const { waveHeight, thickness } = oscilloscopeConfig;
 
     const cx = width / 2;
@@ -354,7 +393,7 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
 
       for (let i = 0; i <= segments; i++) {
         const angle = (i / segments) * Math.PI * 2;
-        const sIdx = Math.floor((i / segments) * waveform.length);
+        const sIdx = Math.floor(((i % segments) / segments) * waveform.length);
         const sample = waveform[sIdx];
         const r = rItem.radius + sample * amp;
 
@@ -373,27 +412,29 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
   // MODE 8: LISSAJOUS XY OSCILLOSCOPE
   private renderLissajous(rc: RenderContext, scale: number) {
     const { ctx, width, height, analysis, colors, oscilloscopeConfig } = rc;
-    const { waveform, mid } = analysis;
+    const { waveform, waveformLeft, waveformRight, mid } = analysis;
     const { waveHeight, thickness } = oscilloscopeConfig;
 
     const cx = width / 2;
     const cy = height / 2;
-    const radius = Math.min(width, height) * 0.38 * waveHeight * scale;
-    const phaseLag = Math.floor(waveform.length * 0.25);
+    const radius = Math.min(width, height) * 0.36 * waveHeight * scale * 0.65;
+    const waveL = waveformLeft || waveform;
+    const waveR = waveformRight || waveform;
+    const phaseLag = waveformRight ? 0 : Math.floor(waveform.length * 0.25);
     const harmonicRatio = 2.0 + mid * 2.0;
 
     ctx.lineWidth = thickness;
     ctx.strokeStyle = colors.primary;
     ctx.beginPath();
 
-    const steps = 600;
+    const steps = 640;
     for (let i = 0; i < steps; i++) {
       const t = i / steps;
-      const idxX = Math.floor(t * waveform.length);
-      const idxY = (idxX + phaseLag) % waveform.length;
+      const idxX = Math.floor(t * waveL.length);
+      const idxY = (idxX + phaseLag) % waveR.length;
 
-      const sampleX = waveform[idxX];
-      const sampleY = waveform[idxY];
+      const sampleX = waveL[idxX];
+      const sampleY = waveR[idxY];
 
       const angle = t * Math.PI * 2;
       const x = cx + (sampleX * 0.8 + Math.cos(angle)) * radius;
@@ -414,7 +455,6 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
     const cx = width / 2;
     const cy = height / 2;
 
-    // Pulsing central nucleus
     const coreR = 25 + bass * 25 + beatStrength * 20;
     const coreGrad = ctx.createRadialGradient(cx, cy, 5, cx, cy, coreR);
     coreGrad.addColorStop(0, colors.accent);
@@ -424,7 +464,6 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
     ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
     ctx.fill();
 
-    // 3 Waveform modulated orbits
     const numOrbits = 3;
     ctx.lineWidth = thickness;
 
@@ -439,12 +478,12 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
       const segs = 180;
       for (let i = 0; i <= segs; i++) {
         const angle = (i / segs) * Math.PI * 2 + orbitPhase;
-        const sIdx = Math.floor((i / segs) * waveform.length);
+        const sIdx = Math.floor(((i % segs) / segs) * waveform.length);
         const sample = waveform[sIdx];
         const r = orbitR + sample * 40 * waveHeight * bassScale;
 
         const x = cx + Math.cos(angle) * r;
-        const y = cy + Math.sin(angle) * r * 0.65; // ellipse angle
+        const y = cy + Math.sin(angle) * r * 0.65;
 
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
@@ -452,7 +491,6 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
       ctx.closePath();
       ctx.stroke();
 
-      // Satellite node on orbit
       const satAngle = orbitPhase * 2;
       const satR = orbitR + waveform[Math.floor(waveform.length * 0.5)] * 30;
       const sx = cx + Math.cos(satAngle) * satR;
@@ -465,7 +503,7 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
     }
   }
 
-  // MODE 10: FLUID WAVE
+  // MODE 10: FLUID RIBBON (TRUE QUADRATIC BEZIER SPLINES)
   private renderFluid(rc: RenderContext, scale: number) {
     const { ctx, width, height, analysis, colors, oscilloscopeConfig } = rc;
     const { waveform, mid } = analysis;
@@ -473,27 +511,43 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
 
     const centerY = height / 2;
     const amp = height * 0.22 * waveHeight * scale;
+    const hasQuadCurve = typeof ctx.quadraticCurveTo === 'function';
 
     ctx.lineWidth = thickness;
-    ctx.strokeStyle = colors.primary;
 
-    // Bezier fluid ribbon with 4 offset wave segments
     const ribbons = 3;
+    const numKnots = 32;
     for (let r = 0; r < ribbons; r++) {
       ctx.beginPath();
       const rOffset = (r / ribbons) * Math.PI;
       ctx.strokeStyle = r === 0 ? colors.primary : r === 1 ? colors.secondary : colors.accent;
-      ctx.globalAlpha = 0.85 - r * 0.2;
+      ctx.globalAlpha = 0.88 - r * 0.22;
 
-      for (let x = 0; x <= width; x += 15) {
-        const t = x / width;
-        const sIdx = Math.floor(t * waveform.length);
+      let prevX = 0;
+      let prevY = centerY;
+
+      for (let k = 0; k <= numKnots; k++) {
+        const t = k / numKnots;
+        const x = t * width;
+        const sIdx = Math.min(waveform.length - 1, Math.floor(t * waveform.length));
         const sample = waveform[sIdx];
-        const harmonic = Math.sin(t * 12 + this.phase + rOffset) * mid * 30;
+        const harmonic = Math.sin(t * 10 + this.phase + rOffset) * (12 + mid * 34);
         const y = centerY + sample * amp + harmonic;
 
-        if (x === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        if (k === 0) {
+          ctx.moveTo(x, y);
+        } else if (hasQuadCurve) {
+          const midX = (prevX + x) * 0.5;
+          const midY = (prevY + y) * 0.5;
+          ctx.quadraticCurveTo(prevX, prevY, midX, midY);
+          if (k === numKnots) {
+            ctx.lineTo(x, y);
+          }
+        } else {
+          ctx.lineTo(x, y);
+        }
+        prevX = x;
+        prevY = y;
       }
       ctx.stroke();
 
@@ -511,29 +565,39 @@ export class OscilloscopeRenderer implements IVisualizerRenderer {
 
   // MULTI-LAYER CUSTOM WAVEFORM LAYER RENDERER
   private renderCustomLayer(rc: RenderContext, layer: WaveformLayer, pulseScale: number) {
-    const { ctx, width, height, analysis } = rc;
+    const { ctx, width, height, analysis, oscilloscopeConfig } = rc;
     const { waveform, bass, treble, beatStrength } = analysis;
 
     ctx.save();
+    if (layer.rotation) {
+      const cx = width / 2;
+      const cy = height / 2;
+      ctx.translate(cx, cy);
+      ctx.rotate((layer.rotation * Math.PI) / 180);
+      ctx.translate(-cx, -cy);
+    }
+
     ctx.lineWidth = layer.thickness;
     ctx.strokeStyle = layer.color;
     ctx.globalAlpha = layer.opacity;
 
     const centerY = height / 2 + layer.verticalOffset;
-    const amp = (height * 0.2) * layer.amplitude * pulseScale;
+    const amp = height * 0.2 * layer.amplitude * pulseScale;
+    const triggerOffset = this.findTriggerOffset(waveform, oscilloscopeConfig.triggerStabilize !== false);
+    const usableWindow = Math.max(64, waveform.length - triggerOffset);
 
     ctx.beginPath();
-    for (let x = 0; x < width; x += 3) {
+    for (let x = 0; x <= width; x += 3) {
       const t = x / width;
-      const sIdx = Math.floor(t * waveform.length);
+      const sIdx = Math.min(waveform.length - 1, triggerOffset + Math.floor(t * (usableWindow - 1)));
       let sample = waveform[sIdx];
 
       if (layer.type === 'bass') {
-        sample *= (1.0 + bass * 2.0);
+        sample *= 1.0 + bass * 2.0;
       } else if (layer.type === 'treble') {
-        sample += (Math.random() * 2 - 1) * treble * 0.3;
+        sample += Math.sin(x * 0.4 + this.phase * 8) * treble * 0.25;
       } else if (layer.type === 'beat') {
-        sample *= (1.0 + beatStrength * 2.5);
+        sample *= 1.0 + beatStrength * 2.5;
       }
 
       const y = centerY + sample * amp;

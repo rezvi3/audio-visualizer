@@ -1,7 +1,26 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 
 export const ProofSection: React.FC = () => {
-  // Generate two synthetic comparative waveforms from summed sine terms
+  const [phaseTick, setPhaseTick] = useState(0);
+
+  // Live subtle interferometric wave drift (automatically paused under prefers-reduced-motion)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    let rafId: number;
+    let lastUpdate = 0;
+    const animate = (ts: number) => {
+      if (ts - lastUpdate > 48) {
+        setPhaseTick(ts * 0.0012);
+        lastUpdate = ts;
+      }
+      rafId = requestAnimationFrame(animate);
+    };
+    rafId = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(rafId);
+  }, []);
+
   const { refPath, calibratedPath } = useMemo(() => {
     const width = 800;
     const height = 280;
@@ -13,17 +32,19 @@ export const ProofSection: React.FC = () => {
 
     for (let i = 0; i <= pointsCount; i++) {
       const x = (i / pointsCount) * width;
-      // Wandering uncalibrated trace with multi-harmonic flutter & drift
       const t = (i / pointsCount) * Math.PI * 8;
-      const wander = 
-        Math.sin(t * 0.9) * 38 +
-        Math.sin(t * 2.3 + 1.2) * 22 +
-        Math.sin(t * 4.7 + 0.5) * 14 +
-        Math.cos(t * 9.1) * 8;
+      // Wandering uncalibrated trace with multi-harmonic flutter & drift
+      const wander =
+        Math.sin(t * 0.9 + phaseTick) * 38 +
+        Math.sin(t * 2.3 + 1.2 - phaseTick * 1.4) * 22 +
+        Math.sin(t * 4.7 + 0.5 + phaseTick * 2.1) * 14 +
+        Math.cos(t * 9.1 - phaseTick * 0.8) * 8;
       const yRef = midY + wander;
 
-      // Precision calibrated transducer trace: heavily damped, flat, sub-micron stability
-      const damping = Math.sin(t * 0.9) * 2.8 + Math.cos(t * 3.1) * 1.2;
+      // Precision calibrated transducer trace: heavily damped, sub-micron stability
+      const damping =
+        Math.sin(t * 0.9 + phaseTick * 0.4) * 2.8 +
+        Math.cos(t * 3.1 - phaseTick * 0.3) * 1.2;
       const yCal = midY + damping;
 
       pRef += ` L ${x.toFixed(1)},${yRef.toFixed(1)}`;
@@ -31,7 +52,7 @@ export const ProofSection: React.FC = () => {
     }
 
     return { refPath: pRef, calibratedPath: pCal };
-  }, []);
+  }, [phaseTick]);
 
   return (
     <section
@@ -58,7 +79,7 @@ export const ProofSection: React.FC = () => {
           </div>
 
           <div className="flex flex-col">
-            <div 
+            <div
               className="font-mono font-medium tracking-tight text-[#EFEFEE] leading-none"
               style={{ fontSize: 'clamp(56px, 8.5vw, 120px)' }}
             >
@@ -81,11 +102,15 @@ export const ProofSection: React.FC = () => {
 
           <div className="pt-6 border-t border-[#EFEFEE]/12 grid grid-cols-2 gap-6">
             <div>
-              <span className="block font-mono text-[9px] tracking-[0.16em] uppercase text-[#6E6F76]">CONVENTIONAL DRIFT</span>
+              <span className="block font-mono text-[9px] tracking-[0.16em] uppercase text-[#6E6F76]">
+                CONVENTIONAL DRIFT
+              </span>
               <span className="font-mono text-sm text-[#EFEFEE]/50 line-through">±1.4200° PHASE</span>
             </div>
             <div>
-              <span className="block font-mono text-[9px] tracking-[0.16em] uppercase text-[#7C97FF]">MK-VII COHERENCE</span>
+              <span className="block font-mono text-[9px] tracking-[0.16em] uppercase text-[#7C97FF]">
+                MK-VII COHERENCE
+              </span>
               <span className="font-mono text-sm text-[#EFEFEE] font-medium">±0.0019° PHASE</span>
             </div>
           </div>
@@ -97,9 +122,9 @@ export const ProofSection: React.FC = () => {
             {/* Diagram Title Header */}
             <div className="flex justify-between items-center pb-4 border-b border-[#EFEFEE]/10 mb-4">
               <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-[#7C97FF]"></span>
+                <span className="w-2 h-2 rounded-full bg-[#7C97FF] animate-pulse"></span>
                 <span className="font-mono text-[11px] tracking-[0.14em] uppercase text-[#EFEFEE]">
-                  COMPARATIVE TRANSDUCER DRIFT (40S RUN)
+                  COMPARATIVE TRANSDUCER DRIFT (LIVE TELEMETRY)
                 </span>
               </div>
               <span className="font-mono text-[10px] tracking-[0.14em] text-[#6E6F76] uppercase">
@@ -109,24 +134,17 @@ export const ProofSection: React.FC = () => {
 
             {/* SVG Waveform Visualizer */}
             <div className="w-full aspect-[800/320] relative">
-              <svg
-                viewBox="0 0 800 320"
-                className="w-full h-full overflow-visible"
-                fill="none"
-              >
-                {/* Horizontal reference grid lines */}
+              <svg viewBox="0 0 800 320" className="w-full h-full overflow-visible" fill="none">
                 <line x1="0" y1="40" x2="800" y2="40" stroke="rgba(239, 239, 238, 0.08)" strokeDasharray="4 4" />
                 <line x1="0" y1="90" x2="800" y2="90" stroke="rgba(239, 239, 238, 0.08)" strokeDasharray="4 4" />
                 <line x1="0" y1="140" x2="800" y2="140" stroke="rgba(239, 239, 238, 0.16)" />
                 <line x1="0" y1="190" x2="800" y2="190" stroke="rgba(239, 239, 238, 0.08)" strokeDasharray="4 4" />
                 <line x1="0" y1="240" x2="800" y2="240" stroke="rgba(239, 239, 238, 0.08)" strokeDasharray="4 4" />
 
-                {/* Vertical frequency boundaries */}
                 <line x1="160" y1="20" x2="160" y2="260" stroke="rgba(239, 239, 238, 0.06)" />
                 <line x1="360" y1="20" x2="360" y2="260" stroke="rgba(239, 239, 238, 0.06)" />
                 <line x1="560" y1="20" x2="560" y2="260" stroke="rgba(239, 239, 238, 0.06)" />
 
-                {/* Trace 1: Wandering Reference Curve */}
                 <path
                   d={refPath}
                   stroke="rgba(239, 239, 238, 0.28)"
@@ -134,26 +152,26 @@ export const ProofSection: React.FC = () => {
                   strokeDasharray="5 3"
                 />
 
-                {/* Trace 2: Calibrated MK-VII Signal Curve */}
-                <path
-                  d={calibratedPath}
-                  stroke="#7C97FF"
-                  strokeWidth="2.2"
-                />
+                <path d={calibratedPath} stroke="#7C97FF" strokeWidth="2.2" />
 
-                {/* Reference center target marker */}
                 <circle cx="400" cy="140" r="3" fill="#7C97FF" />
                 <circle cx="400" cy="140" r="10" stroke="#7C97FF" strokeWidth="1" strokeDasharray="2 2" />
 
-                {/* Delta Callout */}
                 <line x1="400" y1="140" x2="400" y2="70" stroke="#7C97FF" strokeWidth="1" strokeDasharray="2 2" />
                 <rect x="360" y="48" width="80" height="18" fill="#0D0D0F" stroke="#7C97FF" strokeWidth="1" />
-                <text x="400" y="61" fill="#7C97FF" fontSize="9" fontFamily="IBM Plex Mono" textAnchor="middle" letterSpacing="0.1em">
+                <text
+                  x="400"
+                  y="61"
+                  fill="#7C97FF"
+                  fontSize="9"
+                  fontFamily="IBM Plex Mono"
+                  textAnchor="middle"
+                  letterSpacing="0.1em"
+                >
                   Δ = 0.0004%
                 </text>
               </svg>
 
-              {/* Axis Labels */}
               <div className="flex justify-between font-mono text-[9px] tracking-[0.14em] text-[#6E6F76] uppercase mt-2 pt-2 border-t border-[#EFEFEE]/10">
                 <span>10 HZ</span>
                 <span>100 HZ</span>
@@ -163,8 +181,7 @@ export const ProofSection: React.FC = () => {
               </div>
             </div>
 
-            {/* Trace Legend */}
-            <div className="flex items-center gap-6 mt-4 pt-3 border-t border-[#EFEFEE]/10 font-mono text-[10px] tracking-[0.14em] uppercase">
+            <div className="flex flex-wrap items-center gap-6 mt-4 pt-3 border-t border-[#EFEFEE]/10 font-mono text-[10px] tracking-[0.14em] uppercase">
               <div className="flex items-center gap-2 text-[#EFEFEE]/40">
                 <span className="w-4 h-0.5 border-t border-dashed border-[#EFEFEE]/40"></span>
                 <span>REFERENCE UNCALIBRATED (±1.420°)</span>

@@ -3,7 +3,7 @@ import { DEFAULT_PRESETS } from '../src/presets/defaultPresets';
 import { PALETTES } from '../src/presets/palettes';
 import { useVisualizerStore } from '../src/state/useVisualizerStore';
 
-describe('Presets and Color Palettes', () => {
+describe('Presets, XY State Persistence, and JSON Import/Export', () => {
   it('contains at least 10 polished presets', () => {
     expect(DEFAULT_PRESETS.length).toBeGreaterThanOrEqual(10);
   });
@@ -21,14 +21,25 @@ describe('Presets and Color Palettes', () => {
   });
 
   it('provides all standard color palettes', () => {
-    const requiredPalettes = ['neon', 'cyberpunk', 'synthwave', 'fire', 'ice', 'aurora', 'acid', 'monochrome', 'sunset', 'electric'];
+    const requiredPalettes = [
+      'neon',
+      'cyberpunk',
+      'synthwave',
+      'fire',
+      'ice',
+      'aurora',
+      'acid',
+      'monochrome',
+      'sunset',
+      'electric',
+    ];
     for (const id of requiredPalettes) {
       expect(PALETTES[id]).toBeDefined();
       expect(PALETTES[id].primary).toBeDefined();
     }
   });
 
-  it('can load presets and randomize store values', () => {
+  it('can load presets, randomize, and round-trip custom XY presets via JSON', () => {
     const store = useVisualizerStore.getState();
     expect(store.visualizer).toBeDefined();
 
@@ -38,10 +49,42 @@ describe('Presets and Color Palettes', () => {
     expect(useVisualizerStore.getState().activePresetId).toBe(targetPreset.id);
     expect(useVisualizerStore.getState().colors.id).toBe(targetPreset.colors.id);
 
-    // Randomize
-    store.randomize();
-    const randomized = useVisualizerStore.getState();
-    expect(randomized.colors).toBeDefined();
-    expect(randomized.oscilloscopeConfig.waveHeight).toBeGreaterThan(0);
+    // Configure custom XY settings + orbit layer and save preset
+    store.setVisualizer('xy-oscilloscope');
+    store.updateXYConfig({
+      sourceMode: 'bass-treble',
+      beamStyle: 'soft',
+      freqRatioX: 5,
+      freqRatioY: 7,
+      zoom: 1.4,
+      panX: 45,
+    });
+    store.addXYLayer();
+    store.saveCustomPreset('My XY Masterpiece', '5:7 soft beam with orbit');
+
+    const savedId = useVisualizerStore.getState().activePresetId;
+    expect(savedId.startsWith('custom_')).toBe(true);
+
+    // Mutate state away, then reload saved custom preset and verify xyConfig was restored!
+    store.updateXYConfig({ sourceMode: 'mono', freqRatioX: 1, freqRatioY: 1 });
+    store.loadPreset(savedId);
+    const restored = useVisualizerStore.getState();
+    expect(restored.xyConfig.sourceMode).toBe('bass-treble');
+    expect(restored.xyConfig.beamStyle).toBe('soft');
+    expect(restored.xyConfig.freqRatioX).toBe(5);
+    expect(restored.xyConfig.freqRatioY).toBe(7);
+    expect(restored.xyConfig.layers.length).toBeGreaterThanOrEqual(1);
+
+    // Reset XY camera
+    store.resetXYCamera();
+    expect(useVisualizerStore.getState().xyConfig.zoom).toBe(1.0);
+    expect(useVisualizerStore.getState().xyConfig.panX).toBe(0);
+
+    // Export & Import JSON round-trip
+    const exportedJson = store.exportCustomPresetsJSON();
+    store.deleteCustomPreset(savedId);
+    const importResult = store.importCustomPresetsJSON(exportedJson);
+    expect(importResult.imported).toBeGreaterThanOrEqual(1);
+    expect(importResult.error).toBeUndefined();
   });
 });

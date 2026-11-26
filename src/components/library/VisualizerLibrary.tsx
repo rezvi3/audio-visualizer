@@ -1,26 +1,27 @@
 import React, { useState } from 'react';
-import { 
-  Activity, 
-  CircleDot, 
-  Sun, 
-  Orbit, 
-  Waves, 
-  Compass, 
-  Boxes, 
-  BarChart2, 
-  Disc, 
-  Sparkles, 
-  Grid, 
+import {
+  Activity,
+  CircleDot,
+  Sun,
+  Orbit,
+  Waves,
+  Compass,
+  Boxes,
+  BarChart2,
+  Disc,
+  Sparkles,
+  Grid,
   Radio,
   Zap,
   Search,
-  Check
+  Check,
 } from 'lucide-react';
 import { useVisualizerStore } from '../../state/useVisualizerStore';
 import { VisualizerType, OscilloscopeMode } from '../../types';
 
 interface ModeItem {
   id: OscilloscopeMode;
+  aliasVisualizer?: VisualizerType;
   name: string;
   desc: string;
   category: string;
@@ -36,16 +37,16 @@ interface VisualizerItem {
 }
 
 const OSCILLOSCOPE_MODES: ModeItem[] = [
-  { id: 'classic', name: 'Classic Line', desc: 'Standard time-domain waveform', category: 'waveform', icon: Activity },
+  { id: 'classic', name: 'Classic Line', desc: 'Triggered time-domain waveform', category: 'waveform', icon: Activity },
   { id: 'mirror', name: 'Mirror Wave', desc: 'Symmetrical vertical envelope', category: 'waveform', icon: Waves },
-  { id: 'double', name: 'Double Wave', desc: 'Dual phase-offset waveforms', category: 'waveform', icon: Activity },
-  { id: 'circular', name: 'Circular Ring', desc: '360° polar coordinate ring', category: 'geometric', icon: CircleDot },
-  { id: 'radial', name: 'Radial Starburst', desc: 'Audio amplitude starburst', category: 'geometric', icon: Sun },
+  { id: 'double', name: 'Double Wave', desc: 'Dual stereo / phase waveforms', category: 'waveform', icon: Activity },
+  { id: 'circular', aliasVisualizer: 'circular-oscilloscope', name: 'Circular Ring', desc: '360° polar coordinate ring', category: 'geometric', icon: CircleDot },
+  { id: 'radial', aliasVisualizer: 'radial', name: 'Radial Starburst', desc: 'Audio amplitude starburst', category: 'geometric', icon: Sun },
   { id: 'spiral', name: 'Spiral Vortex', desc: 'Archimedean reactive spiral', category: 'geometric', icon: Compass },
   { id: 'tunnel', name: 'Wave Tunnel', desc: 'Concentric depth geometry', category: '3d', icon: Boxes },
-  { id: 'lissajous', name: 'Lissajous XY', desc: 'Dual-phase parametric figures', category: 'vector', icon: Orbit },
-  { id: 'orbital', name: 'Orbital System', desc: 'Gravitational orbiting nodes', category: 'particles', icon: Orbit },
-  { id: 'fluid', name: 'Fluid Ribbon', desc: 'Harmonic wave mesh field', category: 'mesh', icon: Waves },
+  { id: 'lissajous', aliasVisualizer: 'lissajous', name: 'Lissajous XY', desc: 'Dual-phase parametric figures', category: 'vector', icon: Orbit },
+  { id: 'orbital', aliasVisualizer: 'orbital', name: 'Orbital System', desc: 'Gravitational orbiting nodes', category: 'particles', icon: Orbit },
+  { id: 'fluid', aliasVisualizer: 'fluid-wave', name: 'Fluid Ribbon', desc: 'Smooth Bezier wave field', category: 'mesh', icon: Waves },
 ];
 
 const OTHER_VISUALIZERS: VisualizerItem[] = [
@@ -58,14 +59,14 @@ const OTHER_VISUALIZERS: VisualizerItem[] = [
 ];
 
 export const VisualizerLibrary: React.FC = () => {
-  const { 
-    visualizer, 
-    setVisualizer, 
-    oscilloscopeConfig, 
-    setOscilloscopeMode, 
+  const {
+    visualizer,
+    setVisualizer,
+    oscilloscopeConfig,
+    setOscilloscopeMode,
     xyConfig,
     updateXYConfig,
-    libraryCollapsed 
+    libraryCollapsed,
   } = useVisualizerStore();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -77,15 +78,19 @@ export const VisualizerLibrary: React.FC = () => {
   const isXY = visualizer === 'xy-oscilloscope';
 
   const filteredOscilloscope = OSCILLOSCOPE_MODES.filter(
-    (m) => m.name.toLowerCase().includes(searchQuery.toLowerCase()) || m.desc.toLowerCase().includes(searchQuery.toLowerCase())
+    (m) =>
+      m.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      m.desc.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   const filteredOther = OTHER_VISUALIZERS.filter(
-    (v) => v.name.toLowerCase().includes(searchQuery.toLowerCase()) || v.desc.toLowerCase().includes(searchQuery.toLowerCase())
+    (v) =>
+      v.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      v.desc.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
   return (
-    <aside className="w-72 border-r border-white/[0.08] bg-studio-900/95 backdrop-blur-xl flex flex-col h-[calc(100vh-3.5rem-5rem)] select-none z-20 shadow-xl">
+    <aside className="fixed lg:relative left-0 top-14 lg:top-0 w-72 border-r border-white/[0.08] bg-studio-900/95 backdrop-blur-xl flex flex-col h-[calc(100vh-3.5rem-5rem)] select-none z-30 shadow-2xl lg:shadow-xl">
       {/* Header and Live Search */}
       <div className="p-3.5 border-b border-white/[0.08] space-y-2.5">
         <div className="flex items-center justify-between">
@@ -98,7 +103,6 @@ export const VisualizerLibrary: React.FC = () => {
           </span>
         </div>
 
-        {/* Search Input Field */}
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
@@ -126,21 +130,28 @@ export const VisualizerLibrary: React.FC = () => {
               </span>
             </div>
 
-            <div className={`p-3 rounded-xl border transition-all ${
-              isXY
-                ? 'bg-gradient-to-b from-cyan-950/50 via-studio-850 to-studio-900 border-cyan-400 shadow-[0_0_20px_rgba(0,240,255,0.18)]'
-                : 'bg-studio-850/60 hover:bg-studio-850 border-white/[0.08] hover:border-cyan-500/40'
-            }`}>
+            <div
+              className={`p-3 rounded-xl border transition-all ${
+                isXY
+                  ? 'bg-gradient-to-b from-cyan-950/50 via-studio-850 to-studio-900 border-cyan-400 shadow-[0_0_20px_rgba(0,240,255,0.18)]'
+                  : 'bg-studio-850/60 hover:bg-studio-850 border-white/[0.08] hover:border-cyan-500/40'
+              }`}
+            >
               <button
                 onClick={() => setVisualizer('xy-oscilloscope')}
                 className="w-full text-left flex items-start gap-2.5 cursor-pointer"
               >
-                <div className={`p-2 rounded-lg mt-0.5 transition-all ${
-                  isXY 
-                    ? 'bg-cyan-500 text-slate-950 shadow-[0_0_12px_rgba(0,240,255,0.6)]' 
-                    : 'bg-studio-800 text-cyan-400 border border-white/[0.06]'
-                }`}>
-                  <Orbit className={`w-4 h-4 ${isXY ? 'animate-spin' : ''}`} style={{ animationDuration: '8s' }} />
+                <div
+                  className={`p-2 rounded-lg mt-0.5 transition-all ${
+                    isXY
+                      ? 'bg-cyan-500 text-slate-950 shadow-[0_0_12px_rgba(0,240,255,0.6)]'
+                      : 'bg-studio-800 text-cyan-400 border border-white/[0.06]'
+                  }`}
+                >
+                  <Orbit
+                    className={`w-4 h-4 ${isXY ? 'animate-spin' : ''}`}
+                    style={{ animationDuration: '8s' }}
+                  />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="text-xs font-bold truncate flex items-center justify-between">
@@ -155,53 +166,32 @@ export const VisualizerLibrary: React.FC = () => {
                 </div>
               </button>
 
-              {/* Quick source pills if active */}
               {isXY && (
                 <div className="mt-3 pt-2.5 border-t border-cyan-500/20 space-y-1.5">
                   <div className="text-[10px] font-mono text-slate-400 uppercase tracking-wider">
                     Signal Channel
                   </div>
                   <div className="grid grid-cols-2 gap-1 font-mono text-[10px]">
-                    <button
-                      onClick={() => updateXYConfig({ sourceMode: 'stereo' })}
-                      className={`px-2 py-1 rounded text-left transition-all ${
-                        xyConfig.sourceMode === 'stereo'
-                          ? 'bg-cyan-500 text-slate-950 font-bold shadow-sm'
-                          : 'bg-studio-900/80 text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      Stereo (L/R)
-                    </button>
-                    <button
-                      onClick={() => updateXYConfig({ sourceMode: 'synthesized' })}
-                      className={`px-2 py-1 rounded text-left transition-all ${
-                        xyConfig.sourceMode === 'synthesized'
-                          ? 'bg-cyan-500 text-slate-950 font-bold shadow-sm'
-                          : 'bg-studio-900/80 text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      Math Synth
-                    </button>
-                    <button
-                      onClick={() => updateXYConfig({ sourceMode: 'bass-treble' })}
-                      className={`px-2 py-1 rounded text-left transition-all ${
-                        xyConfig.sourceMode === 'bass-treble'
-                          ? 'bg-cyan-500 text-slate-950 font-bold shadow-sm'
-                          : 'bg-studio-900/80 text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      Bass vs Treble
-                    </button>
-                    <button
-                      onClick={() => updateXYConfig({ sourceMode: 'mono' })}
-                      className={`px-2 py-1 rounded text-left transition-all ${
-                        xyConfig.sourceMode === 'mono'
-                          ? 'bg-cyan-500 text-slate-950 font-bold shadow-sm'
-                          : 'bg-studio-900/80 text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      Mono 90°
-                    </button>
+                    {(
+                      [
+                        ['stereo', 'Stereo (L/R)'],
+                        ['synthesized', 'Math Synth'],
+                        ['bass-treble', 'Bass vs Treble'],
+                        ['mono', 'Mono 90°'],
+                      ] as const
+                    ).map(([modeId, label]) => (
+                      <button
+                        key={modeId}
+                        onClick={() => updateXYConfig({ sourceMode: modeId })}
+                        className={`px-2 py-1 rounded text-left transition-all cursor-pointer ${
+                          xyConfig.sourceMode === modeId
+                            ? 'bg-cyan-500 text-slate-950 font-bold shadow-sm'
+                            : 'bg-studio-900/80 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
                 </div>
               )}
@@ -222,7 +212,9 @@ export const VisualizerLibrary: React.FC = () => {
             <div className="space-y-1">
               {filteredOscilloscope.map((item) => {
                 const Icon = item.icon;
-                const isSelected = visualizer === 'oscilloscope' && oscilloscopeConfig.mode === item.id;
+                const isSelected =
+                  (visualizer === 'oscilloscope' && oscilloscopeConfig.mode === item.id) ||
+                  (item.aliasVisualizer !== undefined && visualizer === item.aliasVisualizer);
 
                 return (
                   <button
@@ -237,17 +229,19 @@ export const VisualizerLibrary: React.FC = () => {
                         : 'bg-studio-900/40 hover:bg-studio-850/80 text-slate-300 hover:text-white border-transparent hover:border-white/[0.06]'
                     }`}
                   >
-                    <div className={`p-1.5 rounded-md mt-0.5 ${
-                      isSelected ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/30' : 'bg-studio-800 text-slate-400'
-                    }`}>
+                    <div
+                      className={`p-1.5 rounded-md mt-0.5 ${
+                        isSelected
+                          ? 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/30'
+                          : 'bg-studio-800 text-slate-400'
+                      }`}
+                    >
                       <Icon className="w-3.5 h-3.5" />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="text-xs font-medium truncate flex items-center justify-between">
                         <span>{item.name}</span>
-                        {isSelected && (
-                          <Check className="w-3.5 h-3.5 text-cyan-400" />
-                        )}
+                        {isSelected && <Check className="w-3.5 h-3.5 text-cyan-400" />}
                       </div>
                       <div className="text-[10px] text-slate-500 truncate mt-0.5 font-mono">
                         {item.desc}
@@ -285,17 +279,19 @@ export const VisualizerLibrary: React.FC = () => {
                         : 'bg-studio-900/40 hover:bg-studio-850/80 text-slate-300 hover:text-white border-transparent hover:border-white/[0.06]'
                     }`}
                   >
-                    <div className={`p-1.5 rounded-md mt-0.5 ${
-                      isSelected ? 'bg-fuchsia-500/20 text-fuchsia-400 border border-fuchsia-500/30' : 'bg-studio-800 text-slate-400'
-                    }`}>
+                    <div
+                      className={`p-1.5 rounded-md mt-0.5 ${
+                        isSelected
+                          ? 'bg-fuchsia-500/20 text-fuchsia-400 border border-fuchsia-500/30'
+                          : 'bg-studio-800 text-slate-400'
+                      }`}
+                    >
                       <Icon className="w-3.5 h-3.5" />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="text-xs font-medium truncate flex items-center justify-between">
                         <span>{item.name}</span>
-                        {isSelected && (
-                          <Check className="w-3.5 h-3.5 text-fuchsia-400" />
-                        )}
+                        {isSelected && <Check className="w-3.5 h-3.5 text-fuchsia-400" />}
                       </div>
                       <div className="text-[10px] text-slate-500 truncate mt-0.5 font-mono">
                         {item.desc}

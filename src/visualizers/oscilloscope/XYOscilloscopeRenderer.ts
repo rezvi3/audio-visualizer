@@ -1,5 +1,11 @@
 import { IVisualizerRenderer, RenderContext } from '../../rendering/types';
-import { XYOscilloscopeConfig, XYLayerConfig, AudioAnalysis } from '../../types';
+import {
+  XYOscilloscopeConfig,
+  XYLayerConfig,
+  XYSignalSource,
+  AudioAnalysis,
+  ColorPalette,
+} from '../../types';
 
 interface XYParticle {
   x: number;
@@ -17,7 +23,7 @@ export class XYOscilloscopeRenderer implements IVisualizerRenderer {
   private readonly maxPoints = 2048;
   private ptsX = new Float32Array(this.maxPoints);
   private ptsY = new Float32Array(this.maxPoints);
-  private ptsV = new Float32Array(this.maxPoints); // instantaneous velocity
+  private ptsV = new Float32Array(this.maxPoints); // instantaneous segment velocity
 
   // Dynamic phase & animation state
   private phaseX = 0;
@@ -26,10 +32,11 @@ export class XYOscilloscopeRenderer implements IVisualizerRenderer {
   private beatRotation = 0;
   private morphRatio = 1.0;
   private targetRatio = 1.0;
+  private generativeTime = 0;
 
   // Particle emission pool
   private particles: XYParticle[] = [];
-  private readonly maxParticles = 300;
+  private readonly maxParticles = 320;
 
   constructor() {
     for (let i = 0; i < this.maxParticles; i++) {
@@ -41,15 +48,27 @@ export class XYOscilloscopeRenderer implements IVisualizerRenderer {
         life: 0,
         maxLife: 60,
         color: '#00f0ff',
-        size: 2
+        size: 2,
       });
     }
   }
 
+  public reset(): void {
+    this.phaseX = 0;
+    this.phaseY = 0;
+    this.autoRotation = 0;
+    this.beatRotation = 0;
+    for (let i = 0; i < this.particles.length; i++) {
+      this.particles[i].life = 0;
+    }
+  }
+
   public render(rc: RenderContext): void {
-    const { ctx, width, height, analysis, colors, effects, reactivity, time, deltaTime } = rc;
-    // Extract XY config from visualizer store via renderContext or fallback defaults
-    const xyConfig = (rc as any).xyConfig as XYOscilloscopeConfig || this.getDefaultXYConfig();
+    const { ctx, width, height, analysis, colors, effects, deltaTime } = rc;
+    const xyConfig: XYOscilloscopeConfig = {
+      ...this.getDefaultXYConfig(),
+      ...(rc.xyConfig || {}),
+    };
 
     const {
       sourceMode,
@@ -77,6 +96,7 @@ export class XYOscilloscopeRenderer implements IVisualizerRenderer {
       gradientMidColor,
       gradientEndColor,
       particleEmission,
+      particleRate,
       zoom,
       panX,
       panY,
@@ -85,184 +105,180 @@ export class XYOscilloscopeRenderer implements IVisualizerRenderer {
       beatRotationImpulse,
       layers,
       generativeMode,
-      generativeMorphSpeed
+      generativeMorphSpeed,
     } = xyConfig;
 
-    const { waveform, waveformLeft, waveformRight, bass, mid, treble, beat, beatStrength } = analysis;
+    const { waveform, waveformLeft, waveformRight, bass, mid, treble, beat, beatStrength } =
+      analysis;
 
-    // 1. Dynamic Phase & Ratio Updates
-    const pSpeed = phaseSpeed !== undefined ? phaseSpeed : 0.4;
-    const pAdvance = deltaTime * pSpeed + (reactivePhase ? bass * deltaTime * 3.0 : 0);
+    // 1. Dynamic Phase, Generative Morphing & Ratio Updates
+    const morphSpd = generativeMorphSpeed ?? 0.5;
+    if (generativeMode) {
+      this.generativeTime += deltaTime * morphSpd;
+    }
+
+    const pSpeed = phaseSpeed ?? 0.4;
+    const pAdvance =
+      deltaTime * pSpeed +
+      (reactivePhase ? bass * deltaTime * 3.0 : 0) +
+      (generativeMode ? Math.sin(this.generativeTime * 0.7) * deltaTime * 0.6 : 0);
+
     this.phaseX = (this.phaseX + pAdvance) % (Math.PI * 2);
-    this.phaseY = (this.phaseY + pAdvance * (freqRatioY / Math.max(0.1, freqRatioX))) % (Math.PI * 2);
+    this.phaseY =
+      (this.phaseY + pAdvance * (freqRatioY / Math.max(0.1, freqRatioX))) % (Math.PI * 2);
 
-    // Continuous ratio morphing
-    if (reactiveFrequencyRatio) {
-      this.targetRatio = 1.0 + Math.floor(bass * 4) * 0.5;
+    const effPhaseX = this.phaseX + (xyConfig.phaseX || 0);
+    const effPhaseY = this.phaseY + (xyConfig.phaseY || 0);
+
+    if (generativeMode) {
+      // Smooth continuous harmonic sweep across consonant ratios
+      this.targetRatio =
+        1.0 +
+        (freqRatioY / Math.max(0.1, freqRatioX)) *
+          (0.65 + 0.55 * (0.5 + 0.5 * Math.sin(this.generativeTime * 0.45)));
+    } else if (reactiveFrequencyRatio) {
+      this.targetRatio =
+        (freqRatioY / Math.max(0.1, freqRatioX)) + Math.floor(bass * 4) * 0.25;
     } else {
       this.targetRatio = freqRatioY / Math.max(0.1, freqRatioX);
     }
-    this.morphRatio += (this.targetRatio - this.morphRatio) * Math.min(1.0, deltaTime * 2.5);
+    this.morphRatio += (this.targetRatio - this.morphRatio) * Math.min(1.0, deltaTime * 3.0);
 
     // Rotation updates
-    this.autoRotation += deltaTime * (rotationSpeed || 0.1);
+    this.autoRotation += deltaTime * (rotationSpeed ?? 0.1);
     if (beatRotationImpulse && beat && beatStrength > 0.3) {
       this.beatRotation += beatStrength * 0.15;
     }
-    this.beatRotation *= 0.94; // smooth decay
+    this.beatRotation *= 0.94;
 
-    const totalRotation = ((rotation || 0) * Math.PI) / 180 + this.autoRotation + this.beatRotation;
+    const totalRotation =
+      ((rotation || 0) * Math.PI) / 180 + this.autoRotation + this.beatRotation;
 
     // View Center & Scale
     const cx = width / 2 + (panX || 0);
     const cy = height / 2 + (panY || 0);
-    const baseRadius = Math.min(width, height) * 0.38 * (overallScale || 1.0) * (zoom || 1.0);
-    const pulseFactor = 1.0 + (beat ? beatStrength * 0.25 * effects.pulseIntensity : 0);
+    const baseRadius =
+      Math.min(width, height) * 0.38 * (overallScale || 1.0) * (zoom || 1.0);
+    const pulseFactor =
+      1.0 + (beat ? beatStrength * 0.25 * (effects.pulseIntensity ?? 1.0) : 0);
 
     // 2. Trajectory Points Generation
-    const numPoints = Math.min(this.maxPoints, 900);
+    const numPoints = Math.min(this.maxPoints, 960);
     const waveL = waveformLeft || waveform;
     const waveR = waveformRight || waveform;
-    const waveLen = waveL.length;
 
     let prevX = 0;
     let prevY = 0;
+    let velocitySum = 0;
 
     for (let i = 0; i < numPoints; i++) {
       const t = i / numPoints;
       const angle = t * Math.PI * 2;
-      let rawX = 0;
-      let rawY = 0;
-
-      // Sample based on Source Mode
-      switch (sourceMode) {
-        case 'stereo': {
-          const sIdx = Math.min(waveLen - 1, Math.floor(t * waveLen));
-          rawX = waveL[sIdx] * 1.5;
-          rawY = waveR[sIdx] * 1.5;
-          break;
-        }
-        case 'left': {
-          const sIdx1 = Math.min(waveLen - 1, Math.floor(t * waveLen));
-          const sIdx2 = (sIdx1 + Math.floor(waveLen * 0.25)) % waveLen;
-          rawX = waveL[sIdx1];
-          rawY = waveL[sIdx2];
-          break;
-        }
-        case 'right': {
-          const sIdx1 = Math.min(waveLen - 1, Math.floor(t * waveLen));
-          const sIdx2 = (sIdx1 + Math.floor(waveLen * 0.25)) % waveLen;
-          rawX = waveR[sIdx1];
-          rawY = waveR[sIdx2];
-          break;
-        }
-        case 'mono': {
-          const sIdx = Math.min(waveform.length - 1, Math.floor(t * waveform.length));
-          const sIdxLag = (sIdx + Math.floor(waveform.length * 0.25)) % waveform.length;
-          rawX = waveform[sIdx];
-          rawY = waveform[sIdxLag];
-          break;
-        }
-        case 'bass-treble': {
-          const sIdx = Math.min(waveform.length - 1, Math.floor(t * waveform.length));
-          rawX = Math.sin(angle + this.phaseX) * (0.6 + bass * 0.9) + waveform[sIdx] * 0.4;
-          rawY = Math.cos(angle * 2 + this.phaseY) * (0.6 + treble * 1.2) + waveform[(sIdx + 64) % waveform.length] * 0.4;
-          break;
-        }
-        case 'mid-high': {
-          const sIdx = Math.min(waveform.length - 1, Math.floor(t * waveform.length));
-          rawX = Math.sin(angle * 2 + this.phaseX) * (0.7 + mid * 0.8) + waveform[sIdx] * 0.3;
-          rawY = Math.cos(angle * 3 + this.phaseY) * (0.7 + treble * 0.8) + waveform[(sIdx + 128) % waveform.length] * 0.3;
-          break;
-        }
-        case 'bass-mid': {
-          const sIdx = Math.min(waveform.length - 1, Math.floor(t * waveform.length));
-          rawX = Math.sin(angle + this.phaseX) * (0.7 + bass * 1.0) + waveform[sIdx] * 0.3;
-          rawY = Math.sin(angle * 3 + this.phaseY) * (0.7 + mid * 1.0) + waveform[(sIdx + 80) % waveform.length] * 0.3;
-          break;
-        }
-        case 'synthesized':
-        default: {
-          // Pure Parametric Lissajous driven & modulated by audio waveform
-          const sIdx = Math.min(waveform.length - 1, Math.floor(t * waveform.length));
-          const audioDisplacement = waveform[sIdx] * 0.35 * (1 + bass * 0.6);
-          const ratioY = this.morphRatio;
-
-          rawX = Math.sin(angle * (freqRatioX || 1) + this.phaseX) + audioDisplacement;
-          rawY = Math.sin(angle * ratioY + this.phaseY) + audioDisplacement * 0.8;
-          break;
-        }
-      }
+      const [rawX, rawY] = this.sampleXYPair(
+        sourceMode,
+        t,
+        angle,
+        effPhaseX,
+        effPhaseY,
+        freqRatioX || 1,
+        this.morphRatio * (freqRatioX || 1),
+        waveform,
+        waveL,
+        waveR,
+        analysis
+      );
 
       // Apply Amplitude and Scaling
       let px = rawX * (ampX || 1.0) * baseRadius * pulseFactor;
       let py = rawY * (ampY || 1.0) * baseRadius * pulseFactor;
 
-      // 3. Distortion Pipeline
-      if (distortionType && distortionType !== 'none') {
-        const dAmt = (distortionAmount || 0.2) * (1.0 + mid * 1.5);
-        if (distortionType === 'radial') {
+      // 3. Distortion Pipeline (including generative organic breathing)
+      const activeDistType =
+        distortionType !== 'none'
+          ? distortionType
+          : generativeMode
+            ? 'radial'
+            : 'none';
+
+      if (activeDistType && activeDistType !== 'none') {
+        const baseDist =
+          distortionType !== 'none'
+            ? distortionAmount ?? 0.2
+            : 0.14 * (0.5 + 0.5 * Math.sin(this.generativeTime * 0.8));
+        const dAmt = baseDist * (1.0 + mid * 1.4);
+
+        if (activeDistType === 'radial') {
           const r = Math.sqrt(px * px + py * py);
-          const disp = Math.sin(r * 0.05 - this.phaseX * 2) * dAmt * 40;
+          const disp = Math.sin(r * 0.045 - effPhaseX * 2) * dAmt * 38;
           const theta = Math.atan2(py, px);
           px += Math.cos(theta) * disp;
           py += Math.sin(theta) * disp;
-        } else if (distortionType === 'wave') {
-          px += Math.sin(py * 0.03 + this.phaseX) * dAmt * 30;
-          py += Math.cos(px * 0.03 + this.phaseY) * dAmt * 30;
-        } else if (distortionType === 'noise') {
-          const n = Math.sin(i * 12.9898 + t * 78.233) * 43758.5453;
-          const noiseVal = (n - Math.floor(n)) * 2 - 1;
-          px += noiseVal * dAmt * 20 * (1 + treble);
-          py += noiseVal * dAmt * 20 * (1 + treble);
-        } else if (distortionType === 'frequency') {
-          const binIdx = Math.floor(t * analysis.frequencyDataNormalized.length);
+        } else if (activeDistType === 'wave') {
+          const origPx = px;
+          px += Math.sin(py * 0.03 + effPhaseX) * dAmt * 30;
+          py += Math.cos(origPx * 0.03 + effPhaseY) * dAmt * 30;
+        } else if (activeDistType === 'noise') {
+          // Smooth band-limited deterministic harmonic noise (no harsh random spikes)
+          const noiseX =
+            Math.sin(t * Math.PI * 24 + effPhaseX * 3) * 0.6 +
+            Math.cos(t * Math.PI * 52 - effPhaseY * 2) * 0.4;
+          const noiseY =
+            Math.cos(t * Math.PI * 28 + effPhaseY * 3) * 0.6 +
+            Math.sin(t * Math.PI * 48 + effPhaseX * 2) * 0.4;
+          px += noiseX * dAmt * 22 * (1 + treble);
+          py += noiseY * dAmt * 22 * (1 + treble);
+        } else if (activeDistType === 'frequency') {
+          const binIdx = Math.min(
+            analysis.frequencyDataNormalized.length - 1,
+            Math.floor(t * analysis.frequencyDataNormalized.length * 0.65)
+          );
           const freqMag = analysis.frequencyDataNormalized[binIdx] || 0;
-          px *= 1.0 + freqMag * dAmt * 0.8;
-          py *= 1.0 + freqMag * dAmt * 0.8;
+          px *= 1.0 + freqMag * dAmt * 0.85;
+          py *= 1.0 + freqMag * dAmt * 0.85;
         }
       }
 
       // 4. Optional Polar Transformation
       if (polarMode) {
-        const rings = polarRings || 1;
+        const rings = Math.max(1, polarRings || 1);
         const normR = Math.sqrt(px * px + py * py) / Math.max(1, baseRadius);
         const normAngle = Math.atan2(py, px) * rings + angle;
-        px = Math.cos(normAngle) * (baseRadius * 0.5 + normR * baseRadius * 0.5);
-        py = Math.sin(normAngle) * (baseRadius * 0.5 + normR * baseRadius * 0.5);
+        const radiusMapped = baseRadius * (0.35 + normR * 0.62);
+        px = Math.cos(normAngle) * radiusMapped;
+        py = Math.sin(normAngle) * radiusMapped;
       }
 
-      // Store in pre-allocated buffers
       this.ptsX[i] = px;
       this.ptsY[i] = py;
 
-      // Calculate instantaneous velocity
       if (i > 0) {
         const dx = px - prevX;
         const dy = py - prevY;
-        this.ptsV[i] = Math.sqrt(dx * dx + dy * dy);
+        const v = Math.sqrt(dx * dx + dy * dy);
+        this.ptsV[i] = v;
+        velocitySum += v;
       } else {
         this.ptsV[i] = 0;
       }
       prevX = px;
       prevY = py;
     }
+    this.ptsV[0] = this.ptsV[1] || 1;
+    const avgVelocity = Math.max(0.5, velocitySum / Math.max(1, numPoints - 1));
 
-    // 5. Render Trajectory with Symmetry & Beam Styles
+    // 5. Render Trajectory with Symmetry & Authentic Beam Shaders
     ctx.save();
     ctx.translate(cx, cy);
     if (totalRotation !== 0) {
       ctx.rotate(totalRotation);
     }
 
-    // Line thickness calculation
     let currentThickness = thickness || 3.0;
     if (reactiveLineWidth) {
-      currentThickness += bass * 4.0 + (beat ? beatStrength * 3.0 : 0);
+      currentThickness += bass * 3.8 + (beat ? beatStrength * 2.8 : 0);
     }
 
-    // Setup Glow
-    const glowAmt = (glowIntensity !== undefined ? glowIntensity : 1.0) * effects.glow;
+    const glowAmt = (glowIntensity ?? 1.0) * (effects.glow ?? 0.8);
     const gRadius = glowRadius || 25;
     if (glowAmt > 0.05) {
       ctx.shadowBlur = glowAmt * gRadius;
@@ -271,7 +287,6 @@ export class XYOscilloscopeRenderer implements IVisualizerRenderer {
       ctx.shadowBlur = 0;
     }
 
-    // Symmetry Render Loop
     const symCount = Math.max(1, symmetry || 1);
     const symAngle = (Math.PI * 2) / symCount;
 
@@ -280,7 +295,7 @@ export class XYOscilloscopeRenderer implements IVisualizerRenderer {
       if (s > 0) {
         ctx.rotate(s * symAngle);
         if (s % 2 === 1 && xyConfig.kaleidoscope) {
-          ctx.scale(1, -1); // mirror reflection
+          ctx.scale(1, -1);
         }
       }
 
@@ -289,13 +304,13 @@ export class XYOscilloscopeRenderer implements IVisualizerRenderer {
         numPoints,
         currentThickness,
         beamStyle || 'neon',
-        gradientAlongCurve,
+        Boolean(gradientAlongCurve),
         colors,
         gradientStartColor,
         gradientMidColor,
         gradientEndColor,
-        velocityModulation,
-        baseRadius
+        Boolean(velocityModulation),
+        avgVelocity
       );
 
       ctx.restore();
@@ -305,124 +320,370 @@ export class XYOscilloscopeRenderer implements IVisualizerRenderer {
 
     // 6. Particle Emission along trajectory
     if (particleEmission || effects.particles) {
-      this.renderParticles(ctx, cx, cy, totalRotation, numPoints, bass, treble, beat, beatStrength, colors, deltaTime);
+      this.renderParticles(
+        ctx,
+        cx,
+        cy,
+        totalRotation,
+        numPoints,
+        bass,
+        beat,
+        beatStrength,
+        particleRate || 60,
+        colors,
+        deltaTime
+      );
     }
 
     // 7. Multi-Layer XY Curves
     if (layers && layers.length > 0) {
       for (const layer of layers) {
         if (layer.enabled) {
-          this.renderLayer(rc, layer, cx, cy, baseRadius, pulseFactor, totalRotation);
+          this.renderLayer(
+            rc,
+            layer,
+            cx,
+            cy,
+            baseRadius,
+            pulseFactor,
+            totalRotation,
+            effPhaseX,
+            effPhaseY
+          );
         }
       }
     }
   }
 
-  // Beam Trajectory Path Rendering
+  private sampleXYPair(
+    sourceMode: XYSignalSource,
+    t: number,
+    angle: number,
+    phaseX: number,
+    phaseY: number,
+    fx: number,
+    fy: number,
+    waveform: Float32Array,
+    waveL: Float32Array,
+    waveR: Float32Array,
+    analysis: AudioAnalysis
+  ): [number, number] {
+    const waveLen = waveL.length || 1;
+    const monoLen = waveform.length || 1;
+    const { bass, mid, highMid, treble } = analysis;
+
+    switch (sourceMode) {
+      case 'stereo': {
+        const sIdx = Math.min(waveLen - 1, Math.floor(t * waveLen));
+        return [waveL[sIdx] * 1.45, waveR[sIdx] * 1.45];
+      }
+      case 'left': {
+        const sIdx1 = Math.min(waveLen - 1, Math.floor(t * waveLen));
+        const sIdx2 = (sIdx1 + Math.floor(waveLen * 0.25)) % waveLen;
+        return [waveL[sIdx1] * 1.35, waveL[sIdx2] * 1.35];
+      }
+      case 'right': {
+        const sIdx1 = Math.min(waveLen - 1, Math.floor(t * waveLen));
+        const sIdx2 = (sIdx1 + Math.floor(waveLen * 0.25)) % waveLen;
+        return [waveR[sIdx1] * 1.35, waveR[sIdx2] * 1.35];
+      }
+      case 'mono': {
+        const sIdx = Math.min(monoLen - 1, Math.floor(t * monoLen));
+        const sIdxLag = (sIdx + Math.floor(monoLen * 0.25)) % monoLen;
+        return [waveform[sIdx] * 1.35, waveform[sIdxLag] * 1.35];
+      }
+      case 'bass-treble': {
+        const sIdx = Math.min(monoLen - 1, Math.floor(t * monoLen));
+        const rx = Math.sin(angle * fx + phaseX) * (0.62 + bass * 0.9) + waveform[sIdx] * 0.38;
+        const ry =
+          Math.cos(angle * Math.max(1, fy) + phaseY) * (0.62 + treble * 1.15) +
+          waveform[(sIdx + 64) % monoLen] * 0.38;
+        return [rx, ry];
+      }
+      case 'mid-high': {
+        const sIdx = Math.min(monoLen - 1, Math.floor(t * monoLen));
+        const rx = Math.sin(angle * fx + phaseX) * (0.68 + mid * 0.85) + waveform[sIdx] * 0.32;
+        const ry =
+          Math.cos(angle * Math.max(1, fy) + phaseY) * (0.68 + (highMid + treble) * 0.55) +
+          waveform[(sIdx + 128) % monoLen] * 0.32;
+        return [rx, ry];
+      }
+      case 'bass-mid': {
+        const sIdx = Math.min(monoLen - 1, Math.floor(t * monoLen));
+        const rx = Math.sin(angle * fx + phaseX) * (0.68 + bass * 0.95) + waveform[sIdx] * 0.32;
+        const ry =
+          Math.sin(angle * Math.max(1, fy) + phaseY) * (0.68 + mid * 0.95) +
+          waveform[(sIdx + 80) % monoLen] * 0.32;
+        return [rx, ry];
+      }
+      case 'synthesized':
+      case 'custom':
+      default: {
+        const sIdx = Math.min(monoLen - 1, Math.floor(t * monoLen));
+        const audioDisplacement = waveform[sIdx] * 0.32 * (1 + bass * 0.65);
+        const rx = Math.sin(angle * fx + phaseX) + audioDisplacement;
+        const ry = Math.sin(angle * fy + phaseY) + audioDisplacement * 0.82;
+        return [rx, ry];
+      }
+    }
+  }
+
+  private getCurveColor(
+    t: number,
+    useGradient: boolean,
+    fallback: string,
+    gStart: string,
+    gMid: string,
+    gEnd: string
+  ): string {
+    if (!useGradient) return fallback;
+    return t < 0.5
+      ? this.lerpColor(gStart, gMid, t * 2)
+      : this.lerpColor(gMid, gEnd, (t - 0.5) * 2);
+  }
+
+  /**
+   * Computes authentic CRT electron-beam dwell factor:
+   * Slower beam movement concentrates phosphor energy (brighter/wider),
+   * while high-velocity jumps attenuate cleanly.
+   */
+  private getSegmentDwell(startIdx: number, endIdx: number, avgVelocity: number): number {
+    let sum = 0;
+    const count = Math.max(1, endIdx - startIdx);
+    for (let i = startIdx; i < endIdx; i++) {
+      sum += this.ptsV[i];
+    }
+    const segV = sum / count;
+    const ratio = avgVelocity / (segV + avgVelocity * 0.45);
+    return Math.max(0.42, Math.min(1.55, ratio));
+  }
+
+  private strokeFullPath(ctx: CanvasRenderingContext2D, numPoints: number, offset = 0) {
+    ctx.beginPath();
+    for (let i = 0; i < numPoints; i++) {
+      const x = this.ptsX[i] + offset;
+      const y = this.ptsY[i] + offset;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
   private renderBeamTrajectory(
     ctx: CanvasRenderingContext2D,
     numPoints: number,
     baseThickness: number,
     style: string,
     useGradient: boolean,
-    colors: any,
+    colors: ColorPalette,
     gradStart?: string,
     gradMid?: string,
     gradEnd?: string,
     velocityMod?: boolean,
-    baseRadius?: number
+    avgVelocity = 4
   ) {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // MULTI-LINE STYLE
-    if (style === 'multiline') {
-      const offsets = [-4, 0, 4];
-      offsets.forEach((off, idx) => {
-        ctx.lineWidth = Math.max(1, baseThickness * (idx === 1 ? 1.0 : 0.5));
-        ctx.strokeStyle = idx === 1 ? colors.primary : colors.secondary;
-        ctx.beginPath();
-        for (let i = 0; i < numPoints; i++) {
-          const x = this.ptsX[i] + off;
-          const y = this.ptsY[i] + off;
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-      });
-      return;
-    }
+    const gStart = gradStart || colors.primary || '#00f0ff';
+    const gMid = gradMid || colors.accent || '#a855f7';
+    const gEnd = gradEnd || colors.secondary || '#ff007f';
 
-    // GRADIENT ALONG CURVE STYLE
-    if (useGradient || style === 'gradient') {
-      const gStart = gradStart || colors.primary || '#00f0ff';
-      const gMid = gradMid || colors.accent || '#a855f7';
-      const gEnd = gradEnd || colors.secondary || '#ff007f';
-
-      // Render in smooth segmented gradient arcs
-      const segments = 16;
-      const ptsPerSeg = Math.floor(numPoints / segments);
-
-      for (let seg = 0; seg < segments; seg++) {
-        const segT = seg / segments;
-        ctx.strokeStyle = segT < 0.5 ? this.lerpColor(gStart, gMid, segT * 2) : this.lerpColor(gMid, gEnd, (segT - 0.5) * 2);
-        ctx.lineWidth = baseThickness;
-        ctx.beginPath();
-
-        const startIdx = seg * ptsPerSeg;
-        const endIdx = Math.min(numPoints - 1, startIdx + ptsPerSeg + 1);
-
-        for (let i = startIdx; i <= endIdx; i++) {
-          if (i === startIdx) ctx.moveTo(this.ptsX[i], this.ptsY[i]);
-          else ctx.lineTo(this.ptsX[i], this.ptsY[i]);
-        }
-        ctx.stroke();
-      }
-      return;
-    }
-
-    // NEON MULTI-PASS CORE + BLOOM STYLE
-    if (style === 'neon') {
-      // Pass 1: Luminous soft outer halo
+    // 1. PARTICLE STREAM BEAM STYLE
+    if (style === 'particle') {
       ctx.save();
-      ctx.globalCompositeOperation = 'screen';
-      ctx.lineWidth = baseThickness * 3.0;
-      ctx.strokeStyle = colors.secondary || '#ff007f';
-      ctx.globalAlpha = 0.35;
-      ctx.beginPath();
-      for (let i = 0; i < numPoints; i++) {
-        if (i === 0) ctx.moveTo(this.ptsX[i], this.ptsY[i]);
-        else ctx.lineTo(this.ptsX[i], this.ptsY[i]);
+      const step = 3;
+      for (let i = 0; i < numPoints; i += step) {
+        const t = i / numPoints;
+        const dwell = velocityMod
+          ? Math.max(0.5, Math.min(1.7, avgVelocity / (this.ptsV[i] + avgVelocity * 0.4)))
+          : 1.0;
+        ctx.fillStyle = this.getCurveColor(t, useGradient, colors.primary, gStart, gMid, gEnd);
+        ctx.globalAlpha = Math.min(1.0, 0.55 * dwell);
+        ctx.beginPath();
+        ctx.arc(this.ptsX[i], this.ptsY[i], Math.max(1.0, baseThickness * 0.52 * dwell), 0, Math.PI * 2);
+        ctx.fill();
       }
-      ctx.stroke();
-
-      // Pass 2: Vibrant primary glow beam
-      ctx.lineWidth = baseThickness * 1.5;
-      ctx.strokeStyle = colors.primary || '#00f0ff';
-      ctx.globalAlpha = 0.85;
-      ctx.stroke();
-
-      // Pass 3: Ultra-hot white electron core
-      ctx.lineWidth = Math.max(1, baseThickness * 0.45);
-      ctx.strokeStyle = '#ffffff';
-      ctx.globalAlpha = 1.0;
-      ctx.stroke();
       ctx.restore();
       return;
     }
 
-    // SOLID / SOFT STANDARD BEAM
-    ctx.lineWidth = baseThickness;
-    ctx.strokeStyle = colors.primary;
-    ctx.beginPath();
-    for (let i = 0; i < numPoints; i++) {
-      if (i === 0) ctx.moveTo(this.ptsX[i], this.ptsY[i]);
-      else ctx.lineTo(this.ptsX[i], this.ptsY[i]);
+    // 2. MULTI-LINE HARMONIC BEAM STYLE
+    if (style === 'multiline') {
+      const offsets = [-4.5, 0, 4.5];
+      offsets.forEach((off, idx) => {
+        ctx.save();
+        ctx.lineWidth = Math.max(1, baseThickness * (idx === 1 ? 1.0 : 0.52));
+        ctx.globalAlpha = idx === 1 ? 0.95 : 0.62;
+        const fallback = idx === 0 ? colors.secondary : idx === 1 ? colors.primary : colors.accent;
+        if (useGradient && idx === 1) {
+          this.strokeSegmented(ctx, numPoints, ctx.lineWidth, true, fallback, gStart, gMid, gEnd, velocityMod, avgVelocity);
+        } else {
+          ctx.strokeStyle = fallback;
+          this.strokeFullPath(ctx, numPoints, off);
+        }
+        ctx.restore();
+      });
+      return;
     }
-    ctx.stroke();
+
+    // 3. SOFT DIFFUSED ELECTRON MIST STYLE
+    if (style === 'soft') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      const layers = [
+        { mult: 3.6, alpha: 0.14 },
+        { mult: 2.0, alpha: 0.32 },
+        { mult: 0.95, alpha: 0.72 },
+      ];
+      for (const l of layers) {
+        ctx.globalAlpha = l.alpha;
+        this.strokeSegmented(
+          ctx,
+          numPoints,
+          baseThickness * l.mult,
+          useGradient,
+          colors.primary,
+          gStart,
+          gMid,
+          gEnd,
+          velocityMod,
+          avgVelocity
+        );
+      }
+      ctx.restore();
+      return;
+    }
+
+    // 4. NEON MULTI-PASS PHOSPHOR BLOOM + ELECTRON CORE (Supports Gradient + Velocity Dwell!)
+    if (style === 'neon') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+
+      // Pass 1: Wide outer phosphor bloom halo
+      ctx.globalAlpha = 0.32;
+      this.strokeSegmented(
+        ctx,
+        numPoints,
+        baseThickness * 2.9,
+        useGradient,
+        colors.secondary || '#ff007f',
+        gStart,
+        gMid,
+        gEnd,
+        velocityMod,
+        avgVelocity
+      );
+
+      // Pass 2: Saturated primary electron beam
+      ctx.globalAlpha = 0.86;
+      this.strokeSegmented(
+        ctx,
+        numPoints,
+        baseThickness * 1.4,
+        useGradient,
+        colors.primary || '#00f0ff',
+        gStart,
+        gMid,
+        gEnd,
+        velocityMod,
+        avgVelocity
+      );
+
+      // Pass 3: Ultra-hot white cathode core
+      ctx.globalAlpha = 0.95;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(0.9, baseThickness * 0.42);
+      this.strokeFullPath(ctx, numPoints, 0);
+
+      ctx.restore();
+      return;
+    }
+
+    // 5. SPECTRAL GRADIENT STYLE
+    if (style === 'gradient' || useGradient) {
+      this.strokeSegmented(
+        ctx,
+        numPoints,
+        baseThickness,
+        true,
+        colors.primary,
+        gStart,
+        gMid,
+        gEnd,
+        velocityMod,
+        avgVelocity
+      );
+      return;
+    }
+
+    // 6. SOLID ANALOG VECTOR TRACE
+    if (velocityMod) {
+      this.strokeSegmented(
+        ctx,
+        numPoints,
+        baseThickness,
+        false,
+        colors.primary,
+        gStart,
+        gMid,
+        gEnd,
+        true,
+        avgVelocity
+      );
+    } else {
+      ctx.lineWidth = baseThickness;
+      ctx.strokeStyle = colors.primary;
+      this.strokeFullPath(ctx, numPoints, 0);
+    }
   }
 
-  // Trajectory Particle Emission
+  private strokeSegmented(
+    ctx: CanvasRenderingContext2D,
+    numPoints: number,
+    baseWidth: number,
+    useGradient: boolean,
+    fallbackColor: string,
+    gStart: string,
+    gMid: string,
+    gEnd: string,
+    velocityMod?: boolean,
+    avgVelocity = 4
+  ) {
+    if (!useGradient && !velocityMod) {
+      ctx.strokeStyle = fallbackColor;
+      ctx.lineWidth = baseWidth;
+      this.strokeFullPath(ctx, numPoints, 0);
+      return;
+    }
+
+    const segments = 24;
+    const ptsPerSeg = Math.max(2, Math.floor(numPoints / segments));
+    const baseAlpha = ctx.globalAlpha ?? 1.0;
+
+    for (let seg = 0; seg < segments; seg++) {
+      const segT = seg / segments;
+      const startIdx = seg * ptsPerSeg;
+      const endIdx = seg === segments - 1 ? numPoints - 1 : Math.min(numPoints - 1, startIdx + ptsPerSeg);
+      if (endIdx <= startIdx) continue;
+
+      const dwell = velocityMod ? this.getSegmentDwell(startIdx, endIdx, avgVelocity) : 1.0;
+      ctx.strokeStyle = this.getCurveColor(segT, useGradient, fallbackColor, gStart, gMid, gEnd);
+      ctx.lineWidth = Math.max(0.8, baseWidth * (velocityMod ? 0.72 + dwell * 0.35 : 1.0));
+      if (velocityMod) {
+        ctx.globalAlpha = Math.min(1.0, baseAlpha * (0.58 + dwell * 0.42));
+      }
+
+      ctx.beginPath();
+      for (let i = startIdx; i <= endIdx; i++) {
+        if (i === startIdx) ctx.moveTo(this.ptsX[i], this.ptsY[i]);
+        else ctx.lineTo(this.ptsX[i], this.ptsY[i]);
+      }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = baseAlpha;
+  }
+
   private renderParticles(
     ctx: CanvasRenderingContext2D,
     cx: number,
@@ -430,18 +691,19 @@ export class XYOscilloscopeRenderer implements IVisualizerRenderer {
     rot: number,
     numPoints: number,
     bass: number,
-    treble: number,
     beat: boolean,
     beatStrength: number,
-    colors: any,
+    particleRate: number,
+    colors: ColorPalette,
     deltaTime: number
   ) {
     ctx.save();
     ctx.translate(cx, cy);
     if (rot !== 0) ctx.rotate(rot);
 
-    // Spawn new particles along path
-    const spawnCount = beat ? 8 : 2;
+    const baseSpawn = Math.max(1, Math.round((particleRate || 60) / 30));
+    const spawnCount = beat ? baseSpawn * 3 : baseSpawn;
+
     for (let s = 0; s < spawnCount; s++) {
       const idx = Math.floor(Math.random() * numPoints);
       const px = this.ptsX[idx];
@@ -452,17 +714,16 @@ export class XYOscilloscopeRenderer implements IVisualizerRenderer {
         p.x = px;
         p.y = py;
         const angle = Math.random() * Math.PI * 2;
-        const spd = (0.5 + Math.random() * 2.0) * (1 + bass * 2.5);
+        const spd = (0.4 + Math.random() * 1.9) * (1 + bass * 2.2);
         p.vx = Math.cos(angle) * spd;
         p.vy = Math.sin(angle) * spd;
         p.life = 1;
-        p.maxLife = 30 + Math.random() * 40;
+        p.maxLife = 28 + Math.random() * 42;
         p.color = Math.random() > 0.4 ? colors.primary : colors.accent;
-        p.size = 1.5 + Math.random() * 2.5 * (1 + beatStrength);
+        p.size = 1.3 + Math.random() * 2.2 * (1 + beatStrength);
       }
     }
 
-    // Update and draw alive particles
     for (let i = 0; i < this.particles.length; i++) {
       const p = this.particles[i];
       if (p.life > 0) {
@@ -487,7 +748,6 @@ export class XYOscilloscopeRenderer implements IVisualizerRenderer {
     ctx.restore();
   }
 
-  // Multi-Layer Custom Sub-Curve
   private renderLayer(
     rc: RenderContext,
     layer: XYLayerConfig,
@@ -495,11 +755,15 @@ export class XYOscilloscopeRenderer implements IVisualizerRenderer {
     cy: number,
     baseRadius: number,
     pulseFactor: number,
-    totalRotation: number
+    totalRotation: number,
+    phaseX: number,
+    phaseY: number
   ) {
     const { ctx, analysis } = rc;
-    const { waveform, bass, mid, treble } = analysis;
-    const numPoints = 400;
+    const { waveform, waveformLeft, waveformRight } = analysis;
+    const waveL = waveformLeft || waveform;
+    const waveR = waveformRight || waveform;
+    const numPoints = 420;
 
     ctx.save();
     ctx.translate(cx, cy);
@@ -507,7 +771,9 @@ export class XYOscilloscopeRenderer implements IVisualizerRenderer {
 
     ctx.lineWidth = layer.thickness || 2;
     ctx.strokeStyle = layer.color;
-    ctx.globalAlpha = layer.opacity || 0.7;
+    ctx.globalAlpha = layer.opacity ?? 0.7;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
 
     const r = baseRadius * (layer.scale || 1.0) * pulseFactor;
     const pOffset = layer.phaseOffset || 0;
@@ -518,12 +784,35 @@ export class XYOscilloscopeRenderer implements IVisualizerRenderer {
     for (let i = 0; i < numPoints; i++) {
       const t = i / numPoints;
       const angle = t * Math.PI * 2;
-      const sIdx = Math.floor(t * waveform.length);
-      const audioDisp = waveform[sIdx] * 0.25 * (1 + bass * 0.8);
+      const [rxX] = this.sampleXYPair(
+        layer.xSource || 'synthesized',
+        t,
+        angle,
+        phaseX + pOffset,
+        phaseY + pOffset,
+        fx,
+        fy,
+        waveform,
+        waveL,
+        waveR,
+        analysis
+      );
+      const [, ryY] = this.sampleXYPair(
+        layer.ySource || layer.xSource || 'synthesized',
+        t,
+        angle,
+        phaseX + pOffset,
+        phaseY + pOffset,
+        fx,
+        fy,
+        waveform,
+        waveL,
+        waveR,
+        analysis
+      );
 
-      const x = (Math.sin(angle * fx + this.phaseX + pOffset) + audioDisp) * r;
-      const y = (Math.sin(angle * fy + this.phaseY + pOffset) + audioDisp) * r;
-
+      const x = rxX * r;
+      const y = ryY * r;
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
@@ -531,16 +820,18 @@ export class XYOscilloscopeRenderer implements IVisualizerRenderer {
     ctx.restore();
   }
 
-  // Color interpolation helper
   private lerpColor(c1: string, c2: string, t: number): string {
     const clampedT = Math.max(0, Math.min(1, t));
-    const r1 = parseInt(c1.substring(1, 3), 16) || 0;
-    const g1 = parseInt(c1.substring(3, 5), 16) || 0;
-    const b1 = parseInt(c1.substring(5, 7), 16) || 0;
+    const hex1 = c1.startsWith('#') ? c1 : '#00f0ff';
+    const hex2 = c2.startsWith('#') ? c2 : '#ff007f';
 
-    const r2 = parseInt(c2.substring(1, 3), 16) || 255;
-    const g2 = parseInt(c2.substring(3, 5), 16) || 255;
-    const b2 = parseInt(c2.substring(5, 7), 16) || 255;
+    const r1 = parseInt(hex1.substring(1, 3), 16) || 0;
+    const g1 = parseInt(hex1.substring(3, 5), 16) || 0;
+    const b1 = parseInt(hex1.substring(5, 7), 16) || 0;
+
+    const r2 = parseInt(hex2.substring(1, 3), 16) || 255;
+    const g2 = parseInt(hex2.substring(3, 5), 16) || 255;
+    const b2 = parseInt(hex2.substring(5, 7), 16) || 255;
 
     const r = Math.round(r1 + (r2 - r1) * clampedT);
     const g = Math.round(g1 + (g2 - g1) * clampedT);
@@ -591,7 +882,7 @@ export class XYOscilloscopeRenderer implements IVisualizerRenderer {
       beatRotationImpulse: true,
       layers: [],
       generativeMode: false,
-      generativeMorphSpeed: 0.5
+      generativeMorphSpeed: 0.5,
     };
   }
 }

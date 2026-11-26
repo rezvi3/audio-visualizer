@@ -1,6 +1,6 @@
-import { AudioAnalysis, AudioReactivityConfig, AudioTrackInfo } from '../types';
+import { AudioAnalysis, AudioReactivityConfig, AudioTrackInfo, DemoTrackId } from '../types';
 import { AudioAnalysisEngine } from '../audio-analysis/AudioAnalysisEngine';
-import { generateDemoAudioBuffer } from './demoSynth';
+import { DEMO_TRACKS, generateDemoAudioBuffer } from './demoSynth';
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -21,10 +21,16 @@ export class AudioEngine {
   // Playback tracking
   private isPlaying = false;
   private isLooping = true;
-  private startTime = 0;
+  private playbackRate = 1.0;
+  private startCtxTime = 0;
+  private startBufferOffset = 0;
   private pauseOffset = 0;
   private volume = 0.85;
   private isMuted = false;
+
+  // Per-frame analysis cache so Canvas, VU Meters, and Diagnostics share one coherent tick
+  private cachedAnalysis: AudioAnalysis | null = null;
+  private lastAnalysisPerfTime = -100;
 
   // Listeners
   private onTimeUpdateCallbacks: Set<(time: number, duration: number) => void> = new Set();
@@ -34,7 +40,9 @@ export class AudioEngine {
 
   public init() {
     if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new AudioCtx();
 
       this.analyser = this.ctx.createAnalyser();
@@ -43,18 +51,18 @@ export class AudioEngine {
 
       this.analyserL = this.ctx.createAnalyser();
       this.analyserL.fftSize = 2048;
-      this.analyserL.smoothingTimeConstant = 0.35;
+      this.analyserL.smoothingTimeConstant = 0.2;
 
       this.analyserR = this.ctx.createAnalyser();
       this.analyserR.fftSize = 2048;
-      this.analyserR.smoothingTimeConstant = 0.35;
+      this.analyserR.smoothingTimeConstant = 0.2;
 
       this.splitter = this.ctx.createChannelSplitter(2);
       this.splitter.connect(this.analyserL, 0);
       this.splitter.connect(this.analyserR, 1);
 
       this.gainNode = this.ctx.createGain();
-      this.gainNode.gain.setValueAtTime(this.volume, this.ctx.currentTime);
+      this.gainNode.gain.setValueAtTime(this.isMuted ? 0 : this.volume, this.ctx.currentTime);
 
       this.mediaStreamDest = this.ctx.createMediaStreamDestination();
 
@@ -63,11 +71,16 @@ export class AudioEngine {
       this.gainNode.connect(this.ctx.destination);
       this.gainNode.connect(this.mediaStreamDest);
 
-      this.analysisEngine = new AudioAnalysisEngine(this.analyser, this.ctx.sampleRate, this.analyserL, this.analyserR);
+      this.analysisEngine = new AudioAnalysisEngine(
+        this.analyser,
+        this.ctx.sampleRate,
+        this.analyserL,
+        this.analyserR
+      );
     }
 
     if (this.ctx.state === 'suspended') {
-      this.ctx.resume();
+      this.ctx.resume().catch(() => {});
     }
   }
 
@@ -79,21 +92,24 @@ export class AudioEngine {
     return this.mediaStreamDest ? this.mediaStreamDest.stream : null;
   }
 
-  public async loadDemoTrack(): Promise<AudioTrackInfo> {
+  public async loadDemoTrack(trackId: DemoTrackId = 'synthwave'): Promise<AudioTrackInfo> {
     this.init();
     if (!this.ctx) throw new Error('AudioContext failed to initialize');
 
     this.stop();
-    const demoBuffer = generateDemoAudioBuffer(this.ctx, 30);
+    const spec = DEMO_TRACKS.find((d) => d.id === trackId) || DEMO_TRACKS[0];
+    const demoBuffer = generateDemoAudioBuffer(this.ctx, spec.duration, spec.id);
     this.currentBuffer = demoBuffer;
     this.pauseOffset = 0;
+    this.analysisEngine?.updateSampleRate(demoBuffer.sampleRate);
 
     return {
-      name: 'Cyber Horizon (Demo Synthwave)',
+      name: spec.name,
       duration: demoBuffer.duration,
       sampleRate: demoBuffer.sampleRate,
       channels: demoBuffer.numberOfChannels,
-      sourceType: 'synth'
+      sourceType: 'synth',
+      demoId: spec.id,
     };
   }
 
@@ -106,13 +122,14 @@ export class AudioEngine {
     const decodedBuffer = await this.ctx.decodeAudioData(arrayBuffer);
     this.currentBuffer = decodedBuffer;
     this.pauseOffset = 0;
+    this.analysisEngine?.updateSampleRate(decodedBuffer.sampleRate);
 
     return {
       name: file.name.replace(/\.[^/.]+$/, ''),
       duration: decodedBuffer.duration,
       sampleRate: decodedBuffer.sampleRate,
       channels: decodedBuffer.numberOfChannels,
-      sourceType: 'file'
+      sourceType: 'file',
     };
   }
 
@@ -127,10 +144,17 @@ export class AudioEngine {
       this.micStream.getTracks().forEach((track) => track.stop());
     }
 
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+      },
+      video: false,
+    });
     this.micStream = stream;
     this.micSource = this.ctx.createMediaStreamSource(stream);
-    // For mic: connect directly to analyser, but do NOT connect gain to speakers to prevent feedback loop!
+    // Connect directly to analysers ONLY (not speakers) to prevent feedback loops
     this.micSource.connect(this.analyser);
     if (this.splitter) {
       this.micSource.connect(this.splitter);
@@ -141,8 +165,8 @@ export class AudioEngine {
       name: 'Live Microphone Input',
       duration: 0,
       sampleRate: this.ctx.sampleRate,
-      channels: 1,
-      sourceType: 'mic'
+      channels: stream.getAudioTracks()[0]?.getSettings()?.channelCount || 1,
+      sourceType: 'mic',
     };
   }
 
@@ -152,7 +176,11 @@ export class AudioEngine {
       this.micStream = null;
     }
     if (this.micSource) {
-      this.micSource.disconnect();
+      try {
+        this.micSource.disconnect();
+      } catch {
+        // ignore already disconnected
+      }
       this.micSource = null;
     }
     this.isPlaying = false;
@@ -164,27 +192,28 @@ export class AudioEngine {
     if (this.isPlaying) return;
 
     if (this.ctx.state === 'suspended') {
-      this.ctx.resume();
+      this.ctx.resume().catch(() => {});
     }
 
-    // Create fresh buffer source node
     const source = this.ctx.createBufferSource();
     source.buffer = this.currentBuffer;
     source.loop = this.isLooping;
+    source.playbackRate.setValueAtTime(this.playbackRate, this.ctx.currentTime);
     source.connect(this.analyser);
     if (this.splitter) {
       source.connect(this.splitter);
     }
 
-    // Calculate start offset
     const offset = this.pauseOffset % (this.currentBuffer.duration || 1);
-    this.startTime = this.ctx.currentTime - offset;
+    this.startCtxTime = this.ctx.currentTime;
+    this.startBufferOffset = offset;
     source.start(0, offset);
 
     source.onended = () => {
-      if (!this.isLooping && this.isPlaying) {
+      if (this.bufferSource === source && !this.isLooping && this.isPlaying) {
         this.isPlaying = false;
         this.pauseOffset = 0;
+        this.stopTimeTracking();
         this.onEndedCallbacks.forEach((cb) => cb());
       }
     };
@@ -198,13 +227,15 @@ export class AudioEngine {
     if (!this.isPlaying) return;
     this.pauseOffset = this.getCurrentTime();
     if (this.bufferSource) {
+      const src = this.bufferSource;
+      this.bufferSource = null;
+      src.onended = null;
       try {
-        this.bufferSource.stop();
-        this.bufferSource.disconnect();
+        src.stop();
+        src.disconnect();
       } catch (e) {
         console.warn('BufferSource stop error', e);
       }
-      this.bufferSource = null;
     }
     this.isPlaying = false;
     this.stopTimeTracking();
@@ -213,6 +244,7 @@ export class AudioEngine {
   public stop() {
     this.pause();
     this.pauseOffset = 0;
+    this.cachedAnalysis = null;
     this.analysisEngine?.reset();
     this.notifyTimeUpdate(0, this.getDuration());
   }
@@ -228,17 +260,39 @@ export class AudioEngine {
       this.pause();
       this.pauseOffset = clampedTime;
       this.play();
+      this.notifyTimeUpdate(clampedTime, duration);
     } else {
       this.pauseOffset = clampedTime;
       this.notifyTimeUpdate(clampedTime, duration);
     }
   }
 
+  public setPlaybackRate(rate: number) {
+    const clamped = Math.max(0.5, Math.min(2.0, rate));
+    if (this.ctx && this.isPlaying && !this.micSource) {
+      // Anchor current buffer position before changing rate
+      this.startBufferOffset = this.getCurrentTime();
+      this.startCtxTime = this.ctx.currentTime;
+      if (this.bufferSource) {
+        this.bufferSource.playbackRate.setValueAtTime(clamped, this.ctx.currentTime);
+      }
+    }
+    this.playbackRate = clamped;
+  }
+
+  public getPlaybackRate(): number {
+    return this.playbackRate;
+  }
+
   public setVolume(vol: number) {
     this.volume = Math.max(0, Math.min(1, vol));
     if (this.gainNode && this.ctx) {
       const target = this.isMuted ? 0 : this.volume;
-      this.gainNode.gain.setValueAtTime(target, this.ctx.currentTime);
+      if (typeof this.gainNode.gain.setTargetAtTime === 'function') {
+        this.gainNode.gain.setTargetAtTime(target, this.ctx.currentTime, 0.015);
+      } else {
+        this.gainNode.gain.setValueAtTime(target, this.ctx.currentTime);
+      }
     }
   }
 
@@ -259,7 +313,8 @@ export class AudioEngine {
     if (!this.ctx || !this.currentBuffer) return 0;
 
     if (this.isPlaying) {
-      const elapsed = this.ctx.currentTime - this.startTime;
+      const elapsed =
+        this.startBufferOffset + (this.ctx.currentTime - this.startCtxTime) * this.playbackRate;
       if (this.isLooping) {
         return elapsed % this.currentBuffer.duration;
       }
@@ -276,23 +331,40 @@ export class AudioEngine {
     return this.isPlaying;
   }
 
+  /**
+   * Computes (or returns current-frame cached) audio analysis so multiple UI listeners
+   * never double-advance smoothing envelopes or beat decay within the same 60fps frame.
+   */
   public getAnalysis(config: AudioReactivityConfig): AudioAnalysis | null {
     if (!this.analysisEngine) return null;
-    return this.analysisEngine.analyze(config, this.getCurrentTime());
+    const now = performance.now();
+    if (this.cachedAnalysis && now - this.lastAnalysisPerfTime < 10) {
+      return this.cachedAnalysis;
+    }
+    this.lastAnalysisPerfTime = now;
+    this.cachedAnalysis = this.analysisEngine.analyze(config, this.getCurrentTime());
+    return this.cachedAnalysis;
+  }
+
+  public getLatestCachedAnalysis(): AudioAnalysis | null {
+    return this.cachedAnalysis;
   }
 
   public extractWaveformPeaks(numBuckets = 300): number[] {
     if (!this.currentBuffer) return [];
-    const channelData = this.currentBuffer.getChannelData(0);
-    const step = Math.floor(channelData.length / numBuckets);
+    const leftData = this.currentBuffer.getChannelData(0);
+    const rightData =
+      this.currentBuffer.numberOfChannels > 1 ? this.currentBuffer.getChannelData(1) : leftData;
+    const step = Math.max(1, Math.floor(leftData.length / numBuckets));
     const peaks: number[] = [];
 
     for (let i = 0; i < numBuckets; i++) {
       let max = 0;
       const start = i * step;
-      const end = Math.min(start + step, channelData.length);
-      for (let j = start; j < end; j += 4) {
-        const val = Math.abs(channelData[j]);
+      const end = Math.min(start + step, leftData.length);
+      const stride = Math.max(1, Math.floor((end - start) / 64));
+      for (let j = start; j < end; j += stride) {
+        const val = Math.max(Math.abs(leftData[j]), Math.abs(rightData[j]));
         if (val > max) max = val;
       }
       peaks.push(max);
@@ -314,7 +386,7 @@ export class AudioEngine {
     this.stopTimeTracking();
     this.timeUpdateInterval = window.setInterval(() => {
       this.notifyTimeUpdate(this.getCurrentTime(), this.getDuration());
-    }, 100);
+    }, 60);
   }
 
   private stopTimeTracking() {

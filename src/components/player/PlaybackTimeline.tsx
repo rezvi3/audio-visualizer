@@ -1,21 +1,20 @@
-import React, { useRef, useState, useEffect } from 'react';
-import { 
-  Play, 
-  Pause, 
-  Square, 
-  RotateCcw, 
-  Volume2, 
-  VolumeX, 
-  Upload, 
-  Music, 
-  Mic, 
-  Repeat, 
-  Radio,
-  Sliders
+import React, { useRef, useState, useEffect, useCallback } from 'react';
+import {
+  Play,
+  Pause,
+  Square,
+  Volume2,
+  VolumeX,
+  Upload,
+  Music,
+  Mic,
+  Repeat,
 } from 'lucide-react';
 import { useAudioStore } from '../../state/useAudioStore';
 import { useVisualizerStore } from '../../state/useVisualizerStore';
 import { audioEngine } from '../../audio/AudioEngine';
+import { DEMO_TRACKS } from '../../audio/demoSynth';
+import { DemoTrackId } from '../../types';
 
 export const PlaybackTimeline: React.FC = () => {
   const {
@@ -23,18 +22,22 @@ export const PlaybackTimeline: React.FC = () => {
     currentTime,
     duration,
     volume,
+    playbackRate,
     isMuted,
     isLooping,
     audioSourceType,
+    demoTrackId,
     setIsPlaying,
     setCurrentTime,
     setDuration,
     setVolume,
+    setPlaybackRate,
     toggleMute,
     setIsLooping,
     setTrackInfo,
     setAudioSourceType,
-    setError
+    setDemoTrackId,
+    setError,
   } = useAudioStore();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -43,7 +46,46 @@ export const PlaybackTimeline: React.FC = () => {
   const [hoverTime, setHoverTime] = useState<number | null>(null);
   const [vuLevels, setVuLevels] = useState<{ left: number; right: number }>({ left: 0, right: 0 });
 
-  // Subscribe to real-time audio time updates & VU meter simulation
+  const updateWaveformPreview = useCallback(() => {
+    const peaks = audioEngine.extractWaveformPeaks(280);
+    setWaveformPeaks(peaks);
+  }, []);
+
+  const handleLoadDemoTrack = useCallback(
+    async (targetId: DemoTrackId = demoTrackId, autoPlay = false) => {
+      try {
+        setError(null);
+        audioEngine.disableMicrophone();
+        const track = await audioEngine.loadDemoTrack(targetId);
+        setDemoTrackId(targetId);
+        setTrackInfo(track);
+        setAudioSourceType('demo');
+        setDuration(track.duration);
+        setCurrentTime(0);
+        updateWaveformPreview();
+
+        // Auto-select stereo XY when user picks XY Vector Music so they see the exact figures
+        if (targetId === 'xy-harmonics') {
+          const vStore = useVisualizerStore.getState();
+          vStore.setVisualizer('xy-oscilloscope');
+          vStore.updateXYConfig({ sourceMode: 'stereo' });
+        }
+
+        if (autoPlay) {
+          audioEngine.play();
+          setIsPlaying(true);
+        } else {
+          setIsPlaying(false);
+        }
+      } catch (e) {
+        console.error(e);
+        setError('Failed to generate procedural synth audio');
+      }
+    },
+    [demoTrackId, setAudioSourceType, setCurrentTime, setDemoTrackId, setDuration, setError, setIsPlaying, setTrackInfo, updateWaveformPreview]
+  );
+
+  // Initial mount: subscribe to audioEngine events and load default demo track once
   useEffect(() => {
     const unsubTime = audioEngine.onTimeUpdate((time, dur) => {
       setCurrentTime(time);
@@ -54,20 +96,30 @@ export const PlaybackTimeline: React.FC = () => {
       setIsPlaying(false);
     });
 
-    // Auto-load demo synthwave track on mount so the studio starts ready to play!
-    handleLoadDemoTrack();
+    const onExternalWaveform = () => updateWaveformPreview();
+    window.addEventListener('oscillo:waveform-updated', onExternalWaveform);
 
-    // VU meter RAF loop
+    handleLoadDemoTrack('synthwave', false);
+
+    return () => {
+      unsubTime();
+      unsubEnded();
+      window.removeEventListener('oscillo:waveform-updated', onExternalWaveform);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // True Stereo L/R VU Meter Loop reading cached per-frame analysis (zero duplicate FFT work)
+  useEffect(() => {
     let animId: number;
     const vuLoop = () => {
       if (isPlaying) {
-        const reactivity = useVisualizerStore.getState().reactivity;
-        const analysis = audioEngine.getAnalysis(reactivity);
+        const analysis =
+          audioEngine.getLatestCachedAnalysis() ||
+          audioEngine.getAnalysis(useVisualizerStore.getState().reactivity);
         if (analysis) {
-          const baseVol = analysis.volume || 0;
-          const bassBoost = (analysis.bass || 0) * 0.4;
-          const left = Math.min(1, Math.max(0.02, baseVol * 0.95 + (Math.sin(performance.now() * 0.01) * 0.05)));
-          const right = Math.min(1, Math.max(0.02, baseVol * 1.05 + (Math.cos(performance.now() * 0.01) * 0.05)));
+          const left = Math.min(1, analysis.rmsLeft ?? analysis.rms ?? 0);
+          const right = Math.min(1, analysis.rmsRight ?? analysis.rms ?? 0);
           setVuLevels({ left, right });
         }
       } else {
@@ -76,68 +128,47 @@ export const PlaybackTimeline: React.FC = () => {
       animId = requestAnimationFrame(vuLoop);
     };
     animId = requestAnimationFrame(vuLoop);
-
-    return () => {
-      unsubTime();
-      unsubEnded();
-      cancelAnimationFrame(animId);
-    };
+    return () => cancelAnimationFrame(animId);
   }, [isPlaying]);
-
-  // Update waveform peaks on track load
-  const updateWaveformPreview = () => {
-    const peaks = audioEngine.extractWaveformPeaks(260);
-    setWaveformPeaks(peaks);
-  };
-
-  const handleLoadDemoTrack = async () => {
-    try {
-      audioEngine.disableMicrophone();
-      const track = await audioEngine.loadDemoTrack();
-      setTrackInfo(track);
-      setAudioSourceType('demo');
-      setDuration(track.duration);
-      setCurrentTime(0);
-      updateWaveformPreview();
-    } catch (e: any) {
-      console.error(e);
-      setError('Failed to generate demo synth audio');
-    }
-  };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
     try {
+      setError(null);
       audioEngine.disableMicrophone();
       const track = await audioEngine.loadAudioFile(file);
       setTrackInfo(track);
       setAudioSourceType('file');
       setDuration(track.duration);
       setCurrentTime(0);
-      setIsPlaying(false);
       updateWaveformPreview();
       audioEngine.play();
       setIsPlaying(true);
-    } catch (e: any) {
-      console.error(e);
-      setError('Could not decode audio file: ' + (e.message || 'unsupported format'));
+    } catch (err: unknown) {
+      console.error(err);
+      const msg = err instanceof Error ? err.message : 'unsupported format';
+      setError(`Could not decode audio file: ${msg}`);
+    } finally {
+      e.target.value = '';
     }
   };
 
   const handleToggleMic = async () => {
     if (audioSourceType === 'mic' && isPlaying) {
       audioEngine.disableMicrophone();
-      handleLoadDemoTrack();
+      handleLoadDemoTrack(demoTrackId, false);
     } else {
       try {
+        setError(null);
         const track = await audioEngine.enableMicrophone();
         setTrackInfo(track);
         setAudioSourceType('mic');
+        setWaveformPeaks([]);
         setIsPlaying(true);
-      } catch (e: any) {
-        console.error(e);
+      } catch (err) {
+        console.error(err);
         setError('Microphone access denied or unavailable');
       }
     }
@@ -162,6 +193,13 @@ export const PlaybackTimeline: React.FC = () => {
     setCurrentTime(0);
   };
 
+  const handleCycleSpeed = () => {
+    const rates = [0.75, 1.0, 1.25, 1.5];
+    const next = rates[(rates.indexOf(playbackRate) + 1) % rates.length] || 1.0;
+    setPlaybackRate(next);
+    audioEngine.setPlaybackRate(next);
+  };
+
   const handleTimelineClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (duration <= 0 || audioSourceType === 'mic') return;
     const rect = e.currentTarget.getBoundingClientRect();
@@ -172,7 +210,7 @@ export const PlaybackTimeline: React.FC = () => {
   };
 
   const handleTimelineMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (duration <= 0) return;
+    if (duration <= 0 || audioSourceType === 'mic') return;
     const rect = e.currentTarget.getBoundingClientRect();
     const percent = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     setHoverTime(percent * duration);
@@ -181,12 +219,17 @@ export const PlaybackTimeline: React.FC = () => {
   const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = parseFloat(e.target.value);
     setVolume(val);
+    if (isMuted && val > 0) {
+      toggleMute();
+      audioEngine.setMuted(false);
+    }
     audioEngine.setVolume(val);
   };
 
   const handleToggleMute = () => {
+    const nextMuted = !isMuted;
     toggleMute();
-    audioEngine.setMuted(!isMuted);
+    audioEngine.setMuted(nextMuted);
   };
 
   const handleToggleLoop = () => {
@@ -199,7 +242,9 @@ export const PlaybackTimeline: React.FC = () => {
     const m = Math.floor(secs / 60);
     const s = Math.floor(secs % 60);
     const ms = Math.floor((secs % 1) * 100);
-    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}.${ms.toString().padStart(2, '0')}`;
+    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}.${ms
+      .toString()
+      .padStart(2, '0')}`;
   };
 
   // Render mini waveform in timeline
@@ -240,9 +285,9 @@ export const PlaybackTimeline: React.FC = () => {
   const effectiveVol = isMuted ? 0 : volume;
 
   return (
-    <footer className="h-20 border-t border-white/[0.08] bg-studio-950/95 backdrop-blur-2xl px-3 sm:px-5 flex flex-col justify-center gap-1.5 select-none z-30 shadow-[0_-8px_24px_rgba(0,0,0,0.6)]">
+    <footer className="h-20 border-t border-white/[0.08] bg-studio-950/95 backdrop-blur-2xl px-3 sm:px-5 flex flex-col justify-center gap-1.5 select-none z-40 shadow-[0_-8px_24px_rgba(0,0,0,0.6)]">
       {/* 1. Waveform Scrubber Timeline Bar */}
-      <div 
+      <div
         onClick={handleTimelineClick}
         onMouseMove={handleTimelineMouseMove}
         onMouseLeave={() => setHoverTime(null)}
@@ -250,12 +295,17 @@ export const PlaybackTimeline: React.FC = () => {
       >
         <canvas
           ref={timelineCanvasRef}
-          width={900}
-          height={32}
+          width={1200}
+          height={36}
           className="w-full h-full block pointer-events-none opacity-85"
         />
 
-        {/* Playhead Progress Overlay */}
+        {audioSourceType === 'mic' && (
+          <div className="absolute inset-0 flex items-center justify-center text-[10px] font-mono text-fuchsia-300 tracking-wider uppercase pointer-events-none">
+            ● Live Microphone Stream Active — Speaker Output Muted (Zero Feedback)
+          </div>
+        )}
+
         {duration > 0 && (
           <div
             className="absolute top-0 bottom-0 left-0 bg-cyan-500/10 pointer-events-none"
@@ -263,20 +313,18 @@ export const PlaybackTimeline: React.FC = () => {
           />
         )}
 
-        {/* Playhead Vertical Cursor */}
         {duration > 0 && (
           <div
-            className="absolute top-0 bottom-0 w-[2px] bg-cyan-400 pointer-events-none transition-all shadow-[0_0_8px_rgba(0,240,255,0.8)]"
+            className="absolute top-0 bottom-0 w-[2px] bg-cyan-400 pointer-events-none shadow-[0_0_8px_rgba(0,240,255,0.8)]"
             style={{ left: `${(currentTime / duration) * 100}%` }}
           >
             <div className="w-2.5 h-2.5 -ml-1 -mt-0.5 rounded-full bg-cyan-300 border border-slate-950 shadow-[0_0_8px_rgba(0,240,255,1)]" />
           </div>
         )}
 
-        {/* Hover Time Tooltip */}
-        {hoverTime !== null && (
+        {hoverTime !== null && duration > 0 && (
           <div
-            className="absolute -top-7 px-2 py-0.5 rounded-md bg-studio-900/95 text-[10px] font-mono text-cyan-300 border border-cyan-500/40 shadow-lg pointer-events-none -translate-x-1/2"
+            className="absolute top-0.5 px-2 py-0.5 rounded bg-studio-950/95 text-[9px] font-mono text-cyan-300 border border-cyan-500/40 shadow-lg pointer-events-none -translate-x-1/2"
             style={{ left: `${(hoverTime / duration) * 100}%` }}
           >
             {formatTime(hoverTime)}
@@ -288,7 +336,6 @@ export const PlaybackTimeline: React.FC = () => {
       <div className="flex items-center justify-between gap-2">
         {/* Left: Input Source Selectors */}
         <div className="flex items-center gap-1.5 sm:gap-2">
-          {/* File Upload Hidden Input */}
           <input
             ref={fileInputRef}
             type="file"
@@ -299,25 +346,39 @@ export const PlaybackTimeline: React.FC = () => {
           <button
             onClick={() => fileInputRef.current?.click()}
             className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-lg bg-studio-900 hover:bg-studio-850 text-slate-200 border border-white/[0.08] hover:border-cyan-500/40 text-xs font-medium transition-all cursor-pointer active:scale-95"
-            title="Upload audio file (MP3, WAV, FLAC, AAC)"
+            title="Upload or Drag-and-Drop Audio File (MP3, WAV, FLAC, OGG)"
           >
             <Upload className="w-3.5 h-3.5 text-cyan-400" />
             <span className="hidden sm:inline">Upload</span>
           </button>
 
-          {/* Procedural Demo Synth Track */}
-          <button
-            onClick={handleLoadDemoTrack}
-            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-lg border text-xs font-medium transition-all cursor-pointer ${
-              audioSourceType === 'demo'
-                ? 'bg-cyan-500/15 border-cyan-500/60 text-cyan-300 shadow-[0_0_10px_rgba(0,240,255,0.2)]'
-                : 'bg-studio-900 border-white/[0.08] text-slate-300 hover:bg-studio-850 hover:text-white'
-            }`}
-            title="Generate built-in 30s 124 BPM Synthwave demo track"
-          >
-            <Music className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="hidden sm:inline">Demo Synth</span>
-          </button>
+          {/* Procedural Demo Track Selector Group */}
+          <div className="flex items-center rounded-lg border border-white/[0.08] bg-studio-900 overflow-hidden">
+            <button
+              onClick={() => handleLoadDemoTrack(demoTrackId, true)}
+              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium transition-all cursor-pointer ${
+                audioSourceType === 'demo'
+                  ? 'bg-cyan-500/15 text-cyan-300'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+              title="Play procedural studio synthesizer"
+            >
+              <Music className="w-3.5 h-3.5 text-cyan-400" />
+              <span className="hidden md:inline">Synth</span>
+            </button>
+            <select
+              value={demoTrackId}
+              onChange={(e) => handleLoadDemoTrack(e.target.value as DemoTrackId, isPlaying)}
+              aria-label="Select built-in demo synthesizer track"
+              className="bg-studio-950/90 text-[11px] font-mono text-cyan-300 px-2 py-1 border-l border-white/[0.08] focus:outline-none cursor-pointer"
+            >
+              {DEMO_TRACKS.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.shortLabel}
+                </option>
+              ))}
+            </select>
+          </div>
 
           {/* Live Microphone Input */}
           <button
@@ -327,29 +388,27 @@ export const PlaybackTimeline: React.FC = () => {
                 ? 'bg-fuchsia-500/20 border-fuchsia-500 text-fuchsia-300 shadow-[0_0_12px_rgba(255,0,127,0.3)] animate-pulse'
                 : 'bg-studio-900 border-white/[0.08] text-slate-300 hover:bg-studio-850 hover:text-white'
             }`}
-            title="Live Microphone input for real-time club / DJ performance"
+            title="Live Microphone input"
           >
             <Mic className="w-3.5 h-3.5 text-fuchsia-400" />
             <span className="hidden sm:inline">Mic</span>
           </button>
         </div>
 
-        {/* Center: Play, Stop, Loop & High-Precision Digital Timecode */}
-        <div className="flex items-center gap-2 sm:gap-3">
-          {/* Stop / Reset */}
+        {/* Center: Play, Stop, Loop, Speed & Digital Timecode */}
+        <div className="flex items-center gap-1.5 sm:gap-2.5">
           <button
             onClick={handleStop}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-200 hover:bg-studio-850 transition-all active:scale-95 cursor-pointer"
-            title="Stop and seek to beginning"
+            title="Stop and return to 00:00"
           >
             <Square className="w-3.5 h-3.5 fill-current" />
           </button>
 
-          {/* Primary Play / Pause Button with Glowing Ring */}
           <button
             onClick={handleTogglePlay}
             className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gradient-to-tr from-cyan-500 to-blue-500 hover:from-cyan-400 hover:to-blue-400 text-slate-950 flex items-center justify-center transition-all shadow-[0_0_16px_rgba(0,240,255,0.45)] hover:shadow-[0_0_24px_rgba(0,240,255,0.7)] active:scale-95 cursor-pointer"
-            title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+            title={isPlaying ? 'Pause [Space]' : 'Play [Space]'}
           >
             {isPlaying ? (
               <Pause className="w-4 h-4 fill-current" />
@@ -358,12 +417,11 @@ export const PlaybackTimeline: React.FC = () => {
             )}
           </button>
 
-          {/* Loop Mode */}
           <button
             onClick={handleToggleLoop}
             className={`p-1.5 rounded-lg transition-all active:scale-95 cursor-pointer ${
-              isLooping 
-                ? 'text-cyan-400 bg-cyan-950/60 border border-cyan-500/40 shadow-[0_0_8px_rgba(0,240,255,0.2)]' 
+              isLooping
+                ? 'text-cyan-400 bg-cyan-950/60 border border-cyan-500/40 shadow-[0_0_8px_rgba(0,240,255,0.2)]'
                 : 'text-slate-500 hover:text-slate-300 hover:bg-studio-850'
             }`}
             title="Toggle Continuous Loop"
@@ -371,46 +429,52 @@ export const PlaybackTimeline: React.FC = () => {
             <Repeat className="w-3.5 h-3.5" />
           </button>
 
-          {/* Digital Timecode Display */}
-          <div className="font-mono text-[11px] sm:text-xs text-slate-400 px-2.5 py-0.5 rounded-md bg-studio-900/90 border border-white/[0.08] shadow-inner flex items-center gap-1">
+          <button
+            onClick={handleCycleSpeed}
+            className="hidden sm:inline-flex px-2 py-1 rounded-md bg-studio-900 hover:bg-studio-850 border border-white/[0.08] font-mono text-[10px] text-slate-300 hover:text-cyan-300 cursor-pointer"
+            title="Cycle Playback Rate"
+          >
+            {playbackRate}×
+          </button>
+
+          <div className="hidden xs:flex font-mono text-[11px] sm:text-xs text-slate-400 px-2.5 py-0.5 rounded-md bg-studio-900/90 border border-white/[0.08] shadow-inner items-center gap-1">
             <span className="text-cyan-300 font-bold">{formatTime(currentTime)}</span>
             <span className="text-slate-600">/</span>
             <span className="text-slate-400">{formatTime(duration)}</span>
           </div>
         </div>
 
-        {/* Right: Master Volume & Stereo VU Level Meters */}
+        {/* Right: True Stereo VU Level Meters & Master Volume */}
         <div className="flex items-center gap-2 sm:gap-3">
-          {/* Stereo Channel VU Meters (L / R) */}
-          <div className="hidden md:flex flex-col gap-0.5 w-16" title="Stereo Channel Peak Levels (L / R)">
-            {/* Left Channel */}
+          <div
+            className="hidden md:flex flex-col gap-0.5 w-16"
+            title="True Stereo Channel RMS Levels (Left / Right)"
+          >
             <div className="flex items-center gap-1">
               <span className="text-[8px] font-mono text-slate-500">L</span>
               <div className="h-1.5 flex-1 bg-studio-900 rounded-full overflow-hidden border border-white/[0.06]">
-                <div 
+                <div
                   className="h-full bg-gradient-to-r from-emerald-500 via-yellow-400 to-rose-500 transition-all duration-75"
-                  style={{ width: `${vuLevels.left * 100}%` }}
+                  style={{ width: `${Math.min(100, vuLevels.left * 100)}%` }}
                 />
               </div>
             </div>
-            {/* Right Channel */}
             <div className="flex items-center gap-1">
               <span className="text-[8px] font-mono text-slate-500">R</span>
               <div className="h-1.5 flex-1 bg-studio-900 rounded-full overflow-hidden border border-white/[0.06]">
-                <div 
+                <div
                   className="h-full bg-gradient-to-r from-emerald-500 via-yellow-400 to-rose-500 transition-all duration-75"
-                  style={{ width: `${vuLevels.right * 100}%` }}
+                  style={{ width: `${Math.min(100, vuLevels.right * 100)}%` }}
                 />
               </div>
             </div>
           </div>
 
-          {/* Master Volume Mute & Slider */}
           <div className="flex items-center gap-2">
             <button
               onClick={handleToggleMute}
               className="text-slate-400 hover:text-cyan-300 transition-all cursor-pointer"
-              title={isMuted ? 'Unmute' : 'Mute'}
+              title={isMuted ? 'Unmute [M]' : 'Mute [M]'}
             >
               {isMuted || volume === 0 ? (
                 <VolumeX className="w-4 h-4 text-rose-400" />

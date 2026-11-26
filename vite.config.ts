@@ -6,6 +6,22 @@ export default defineConfig({
   base: '/audio-visualizer/',
   server: {
     port: 5173,
-    host: true
-  }
+    host: true,
+  },
+  build: {
+    target: 'es2022',
+    sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/react') || id.includes('node_modules/zustand')) {
+            return 'react-vendor';
+          }
+          if (id.includes('node_modules/lucide-react')) {
+            return 'icons-vendor';
+          }
+        },
+      },
+    },
+  },
 });

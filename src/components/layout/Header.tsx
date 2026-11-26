@@ -1,32 +1,42 @@
 import React from 'react';
-import { 
-  Activity, 
-  Sparkles, 
-  Download, 
-  Orbit, 
-  Zap, 
+import {
+  Activity,
+  Sparkles,
+  Download,
+  Orbit,
+  Zap,
   PanelLeftClose,
   PanelLeft,
   PanelRightClose,
   PanelRight,
-  Sliders,
   BarChart2,
-  Waves
+  Waves,
+  Keyboard,
 } from 'lucide-react';
 import { useVisualizerStore } from '../../state/useVisualizerStore';
 import { useAudioStore } from '../../state/useAudioStore';
 
 interface HeaderProps {
   onBackToShowcase?: () => void;
+  onOpenShortcuts?: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ onBackToShowcase }) => {
-  const { 
+const WAVEFORM_VISUALIZERS = new Set([
+  'oscilloscope',
+  'circular-oscilloscope',
+  'radial',
+  'lissajous',
+  'orbital',
+  'fluid-wave',
+]);
+
+export const Header: React.FC<HeaderProps> = ({ onBackToShowcase, onOpenShortcuts }) => {
+  const {
     visualizer,
     setVisualizer,
-    randomize, 
-    toggleDebugPanel, 
-    debugPanelOpen, 
+    randomize,
+    toggleDebugPanel,
+    debugPanelOpen,
     setExportModalOpen,
     activePresetId,
     presets,
@@ -35,26 +45,26 @@ export const Header: React.FC<HeaderProps> = ({ onBackToShowcase }) => {
     libraryCollapsed,
     toggleLibrary,
     inspectorCollapsed,
-    toggleInspector
+    toggleInspector,
   } = useVisualizerStore();
 
   const { trackInfo, isPlaying, audioSourceType } = useAudioStore();
   const activePreset = presets.find((p) => p.id === activePresetId);
   const isXY = visualizer === 'xy-oscilloscope';
+  const isWaveformMode = WAVEFORM_VISUALIZERS.has(visualizer);
 
   return (
-    <header className="h-14 border-b border-white/[0.08] bg-studio-950/95 backdrop-blur-xl px-3 sm:px-4 flex items-center justify-between select-none z-30 relative shadow-sm">
+    <header className="h-14 border-b border-white/[0.08] bg-studio-950/95 backdrop-blur-xl px-3 sm:px-4 flex items-center justify-between select-none z-40 relative shadow-sm">
       {/* 1. Left: Brand & Sidebar Toggle */}
-      <div className="flex items-center gap-2.5 sm:gap-3">
-        {/* Toggle Library Drawer Button */}
+      <div className="flex items-center gap-2 sm:gap-3">
         <button
           onClick={toggleLibrary}
-          className={`p-1.5 rounded-lg border text-xs transition-all ${
-            !libraryCollapsed 
-              ? 'bg-studio-850 border-white/[0.12] text-cyan-400 hover:bg-studio-800' 
+          className={`p-1.5 rounded-lg border text-xs transition-all cursor-pointer ${
+            !libraryCollapsed
+              ? 'bg-studio-850 border-white/[0.12] text-cyan-400 hover:bg-studio-800'
               : 'bg-studio-900 border-white/[0.06] text-slate-400 hover:text-white hover:bg-studio-850'
           }`}
-          title={libraryCollapsed ? "Open Visualizer Library (Left)" : "Collapse Library"}
+          title={libraryCollapsed ? 'Open Visualizer Library ([)' : 'Collapse Library ([)'}
         >
           {libraryCollapsed ? <PanelLeft className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
         </button>
@@ -86,12 +96,14 @@ export const Header: React.FC<HeaderProps> = ({ onBackToShowcase }) => {
                 PRO 2.0
               </span>
             </div>
-            <p className="hidden xs:flex text-[10px] text-slate-400 font-mono items-center gap-1.5 leading-none mt-0.5">
+            <p className="hidden sm:flex text-[10px] text-slate-400 font-mono items-center gap-1.5 leading-none mt-0.5">
               {isXY ? (
                 <>
                   <span className="text-cyan-400 font-semibold">XY LISSAJOUS</span>
                   <span className="text-slate-600">/</span>
-                  <span className="text-slate-400 uppercase">{xyConfig.sourceMode} ({xyConfig.ratioPreset || '1:2'})</span>
+                  <span className="text-slate-400 uppercase">
+                    {xyConfig.sourceMode} ({xyConfig.ratioPreset || '1:2'})
+                  </span>
                 </>
               ) : (
                 <>
@@ -107,15 +119,14 @@ export const Header: React.FC<HeaderProps> = ({ onBackToShowcase }) => {
 
       {/* 2. Center: Quick Mode Deck & Live Track Indicator */}
       <div className="hidden lg:flex items-center gap-2">
-        {/* Quick Mode Switcher Pills */}
         <div className="flex items-center bg-studio-900/90 p-0.5 rounded-lg border border-white/[0.08] text-[11px] font-mono">
           <button
             onClick={() => {
               setVisualizer('xy-oscilloscope');
               updateXYConfig({ sourceMode: 'stereo' });
             }}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-md transition-all ${
-              isXY && xyConfig.sourceMode === 'stereo'
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+              isXY
                 ? 'bg-cyan-500 text-slate-950 font-bold shadow-[0_0_12px_rgba(0,240,255,0.4)]'
                 : 'text-slate-400 hover:text-cyan-300 hover:bg-studio-850'
             }`}
@@ -127,12 +138,12 @@ export const Header: React.FC<HeaderProps> = ({ onBackToShowcase }) => {
 
           <button
             onClick={() => setVisualizer('oscilloscope')}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-md transition-all ${
-              visualizer === 'oscilloscope'
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+              isWaveformMode
                 ? 'bg-cyan-500 text-slate-950 font-bold shadow-[0_0_12px_rgba(0,240,255,0.4)]'
                 : 'text-slate-400 hover:text-cyan-300 hover:bg-studio-850'
             }`}
-            title="Time-Domain Oscilloscope Waveform"
+            title="Time-Domain Oscilloscope Waveforms"
           >
             <Waves className="w-3 h-3" />
             <span>WAVEFORM</span>
@@ -140,7 +151,7 @@ export const Header: React.FC<HeaderProps> = ({ onBackToShowcase }) => {
 
           <button
             onClick={() => setVisualizer('spectrum-bars')}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-md transition-all ${
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-md transition-all cursor-pointer ${
               visualizer === 'spectrum-bars'
                 ? 'bg-cyan-500 text-slate-950 font-bold shadow-[0_0_12px_rgba(0,240,255,0.4)]'
                 : 'text-slate-400 hover:text-cyan-300 hover:bg-studio-850'
@@ -152,10 +163,15 @@ export const Header: React.FC<HeaderProps> = ({ onBackToShowcase }) => {
           </button>
         </div>
 
-        {/* Audio Track Status Pill */}
         <div className="flex items-center gap-2 px-3 py-1 rounded-lg bg-studio-900/90 border border-white/[0.08] text-xs">
-          <span className={`w-2 h-2 rounded-full ${isPlaying ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)] animate-pulse' : 'bg-slate-600'}`} />
-          <span className="text-slate-300 font-medium max-w-[160px] truncate text-[11px]">
+          <span
+            className={`w-2 h-2 rounded-full ${
+              isPlaying
+                ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)] animate-pulse'
+                : 'bg-slate-600'
+            }`}
+          />
+          <span className="text-slate-300 font-medium max-w-[170px] truncate text-[11px]">
             {trackInfo ? trackInfo.name : 'Demo Synth Loaded'}
           </span>
           <span className="text-[9px] font-mono text-cyan-400/90 uppercase px-1.5 py-0.5 rounded bg-studio-850 border border-cyan-500/20">
@@ -166,31 +182,38 @@ export const Header: React.FC<HeaderProps> = ({ onBackToShowcase }) => {
 
       {/* 3. Right: Actions & Inspector Toggle */}
       <div className="flex items-center gap-1.5 sm:gap-2">
-        {/* Randomize Preset */}
         <button
           onClick={randomize}
           className="studio-btn-secondary flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer active:scale-95"
-          title={isXY ? "Randomize XY Lissajous geometry & beam" : "Randomize parameters & palette"}
+          title={isXY ? 'Randomize XY Lissajous geometry [R]' : 'Randomize parameters & palette [R]'}
         >
           <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
           <span className="hidden sm:inline">{isXY ? 'Randomize XY' : 'Randomize'}</span>
         </button>
 
-        {/* Real-time Diagnostics Toggle */}
         <button
           onClick={toggleDebugPanel}
           className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs font-medium transition-all cursor-pointer ${
-            debugPanelOpen 
-              ? 'bg-cyan-500/15 border-cyan-500 text-cyan-300 shadow-[0_0_10px_rgba(0,240,255,0.2)]' 
+            debugPanelOpen
+              ? 'bg-cyan-500/15 border-cyan-500 text-cyan-300 shadow-[0_0_10px_rgba(0,240,255,0.2)]'
               : 'bg-studio-900 border-white/[0.08] text-slate-300 hover:bg-studio-850 hover:text-white'
           }`}
-          title="Toggle audio FFT diagnostics panel"
+          title="Toggle audio FFT & Stereo Goniometer diagnostics [D]"
         >
           <Activity className="w-3.5 h-3.5 text-cyan-400" />
           <span className="hidden md:inline">Diagnostics</span>
         </button>
 
-        {/* Export Video Button */}
+        {onOpenShortcuts && (
+          <button
+            onClick={onOpenShortcuts}
+            className="hidden sm:flex p-1.5 rounded-lg bg-studio-900 border border-white/[0.08] text-slate-400 hover:text-cyan-300 hover:bg-studio-850 transition-all cursor-pointer"
+            title="Keyboard Shortcuts [?]"
+          >
+            <Keyboard className="w-4 h-4" />
+          </button>
+        )}
+
         <button
           onClick={() => setExportModalOpen(true)}
           className="studio-btn-primary flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer active:scale-95"
@@ -199,15 +222,14 @@ export const Header: React.FC<HeaderProps> = ({ onBackToShowcase }) => {
           <span>Export</span>
         </button>
 
-        {/* Toggle Right Inspector Drawer Button */}
         <button
           onClick={toggleInspector}
-          className={`p-1.5 rounded-lg border text-xs transition-all ${
-            !inspectorCollapsed 
-              ? 'bg-studio-850 border-white/[0.12] text-cyan-400 hover:bg-studio-800' 
+          className={`p-1.5 rounded-lg border text-xs transition-all cursor-pointer ${
+            !inspectorCollapsed
+              ? 'bg-studio-850 border-white/[0.12] text-cyan-400 hover:bg-studio-800'
               : 'bg-studio-900 border-white/[0.06] text-slate-400 hover:text-white hover:bg-studio-850'
           }`}
-          title={inspectorCollapsed ? "Open Controls Inspector (Right)" : "Collapse Inspector"}
+          title={inspectorCollapsed ? 'Open Controls Inspector (])' : 'Collapse Inspector (])'}
         >
           {inspectorCollapsed ? <PanelRight className="w-4 h-4" /> : <PanelRightClose className="w-4 h-4" />}
         </button>

@@ -1,35 +1,36 @@
 import React from 'react';
-import { 
-  Orbit, 
-  Radio, 
-  Sliders, 
-  Sparkles, 
-  Layers, 
-  Bookmark, 
-  Wand2, 
-  Zap, 
-  Compass, 
-  Plus, 
-  Trash2, 
-  Eye, 
-  EyeOff, 
-  Check 
+import {
+  Orbit,
+  Wand2,
+  Layers,
+  Plus,
+  Trash2,
+  Eye,
+  EyeOff,
+  Check,
+  RotateCcw,
+  Sparkles,
 } from 'lucide-react';
 import { useVisualizerStore } from '../../state/useVisualizerStore';
 import { XY_FLAGSHIP_PRESETS } from '../../presets/xyPresets';
-import { XYSignalSource, XYBeamStyle, XYDistortionType, XYSymmetryMode } from '../../types';
+import {
+  XYSignalSource,
+  XYBeamStyle,
+  XYDistortionType,
+  XYSymmetryMode,
+} from '../../types';
 
 export const XYControlsPanel: React.FC = () => {
   const {
     xyConfig,
     updateXYConfig,
+    resetXYCamera,
     activeXYPresetId,
     loadXYPreset,
     randomizeXY,
     addXYLayer,
     removeXYLayer,
     updateXYLayer,
-    colors
   } = useVisualizerStore();
 
   const RATIO_PRESETS = [
@@ -58,7 +59,7 @@ export const XYControlsPanel: React.FC = () => {
             </span>
           </div>
           <p className="text-[10px] text-cyan-300/80 mt-0.5 font-mono">
-            Direct Web Audio Channel Splitter
+            True Stereo Splitter & CRT Dwell
           </p>
         </div>
         <button
@@ -87,7 +88,7 @@ export const XYControlsPanel: React.FC = () => {
             { id: 'bass-treble', name: 'Bass vs Treble', desc: 'X = Bass, Y = Treble' },
             { id: 'mid-high', name: 'Mid vs High-Mid', desc: 'X = Mid, Y = High-Mid' },
             { id: 'bass-mid', name: 'Bass vs Mid', desc: 'X = Bass, Y = Mid' },
-            { id: 'mono', name: 'Mono Quadrature', desc: '90° Hilbert delay' },
+            { id: 'mono', name: 'Mono Quadrature', desc: '90° phase shift' },
           ].map((src) => (
             <button
               key={src.id}
@@ -109,23 +110,26 @@ export const XYControlsPanel: React.FC = () => {
       <div className="space-y-3 pt-3 border-t border-white/[0.08]">
         <div className="flex items-center justify-between">
           <span className="text-[10px] font-mono uppercase text-cyan-400 font-bold tracking-wider">
-            2. Harmonic Ratios & Phase
+            2. Harmonic Ratios & Gain
           </span>
           <span className="text-[10px] font-mono text-slate-400">fx : fy</span>
         </div>
 
-        {/* Ratio Quick Presets */}
         <div>
-          <label className="text-slate-300 text-[11px] block mb-1.5 font-medium">Harmonic Frequency Ratio Preset</label>
+          <label className="text-slate-300 text-[11px] block mb-1.5 font-medium">
+            Harmonic Frequency Ratio Preset
+          </label>
           <div className="grid grid-cols-5 gap-1.5">
             {RATIO_PRESETS.map((rp) => (
               <button
                 key={rp.label}
-                onClick={() => updateXYConfig({
-                  freqRatioX: rp.rx,
-                  freqRatioY: rp.ry,
-                  ratioPreset: rp.label
-                })}
+                onClick={() =>
+                  updateXYConfig({
+                    freqRatioX: rp.rx,
+                    freqRatioY: rp.ry,
+                    ratioPreset: rp.label,
+                  })
+                }
                 className={`py-1 rounded-lg border text-xs font-mono font-medium transition-all cursor-pointer ${
                   xyConfig.freqRatioX === rp.rx && xyConfig.freqRatioY === rp.ry
                     ? 'border-cyan-400 bg-cyan-950 text-cyan-300 font-bold shadow-[0_0_10px_rgba(0,240,255,0.25)]'
@@ -138,12 +142,13 @@ export const XYControlsPanel: React.FC = () => {
           </div>
         </div>
 
-        {/* Custom Ratios Sliders */}
         <div className="grid grid-cols-2 gap-3">
           <div className="p-2.5 rounded-xl bg-studio-900/60 border border-white/[0.06]">
             <div className="flex justify-between items-center mb-1.5">
               <span className="text-slate-300 text-[11px] font-medium">Ratio X</span>
-              <span className="font-mono text-cyan-300 text-[10px] px-1.5 py-0.5 rounded bg-studio-950 border border-white/[0.08]">{xyConfig.freqRatioX.toFixed(1)}</span>
+              <span className="font-mono text-cyan-300 text-[10px] px-1.5 py-0.5 rounded bg-studio-950 border border-white/[0.08]">
+                {xyConfig.freqRatioX.toFixed(1)}
+              </span>
             </div>
             <input
               type="range"
@@ -151,7 +156,9 @@ export const XYControlsPanel: React.FC = () => {
               max="12"
               step="0.5"
               value={xyConfig.freqRatioX}
-              onChange={(e) => updateXYConfig({ freqRatioX: parseFloat(e.target.value) })}
+              onChange={(e) =>
+                updateXYConfig({ freqRatioX: parseFloat(e.target.value), ratioPreset: 'custom' })
+              }
               className="w-full"
             />
           </div>
@@ -159,7 +166,9 @@ export const XYControlsPanel: React.FC = () => {
           <div className="p-2.5 rounded-xl bg-studio-900/60 border border-white/[0.06]">
             <div className="flex justify-between items-center mb-1.5">
               <span className="text-slate-300 text-[11px] font-medium">Ratio Y</span>
-              <span className="font-mono text-cyan-300 text-[10px] px-1.5 py-0.5 rounded bg-studio-950 border border-white/[0.08]">{xyConfig.freqRatioY.toFixed(1)}</span>
+              <span className="font-mono text-cyan-300 text-[10px] px-1.5 py-0.5 rounded bg-studio-950 border border-white/[0.08]">
+                {xyConfig.freqRatioY.toFixed(1)}
+              </span>
             </div>
             <input
               type="range"
@@ -167,17 +176,71 @@ export const XYControlsPanel: React.FC = () => {
               max="12"
               step="0.5"
               value={xyConfig.freqRatioY}
-              onChange={(e) => updateXYConfig({ freqRatioY: parseFloat(e.target.value) })}
+              onChange={(e) =>
+                updateXYConfig({ freqRatioY: parseFloat(e.target.value), ratioPreset: 'custom' })
+              }
               className="w-full"
             />
           </div>
         </div>
 
-        {/* Phase Speed */}
+        {/* X/Y Gain & Overall Scale */}
+        <div className="grid grid-cols-3 gap-2">
+          <div className="p-2 rounded-xl bg-studio-900/60 border border-white/[0.06]">
+            <div className="flex justify-between items-center mb-1">
+              <span className="text-slate-400 text-[10px]">Gain X</span>
+              <span className="font-mono text-cyan-300 text-[9px]">{xyConfig.ampX.toFixed(1)}</span>
+            </div>
+            <input
+              type="range"
+              min="0.3"
+              max="2.2"
+              step="0.1"
+              value={xyConfig.ampX}
+              onChange={(e) => updateXYConfig({ ampX: parseFloat(e.target.value) })}
+              className="w-full"
+            />
+          </div>
+          <div className="p-2 rounded-xl bg-studio-900/60 border border-white/[0.06]">
+            <div className="flex justify-between items-center mb-1">
+              <span className="text-slate-400 text-[10px]">Gain Y</span>
+              <span className="font-mono text-cyan-300 text-[9px]">{xyConfig.ampY.toFixed(1)}</span>
+            </div>
+            <input
+              type="range"
+              min="0.3"
+              max="2.2"
+              step="0.1"
+              value={xyConfig.ampY}
+              onChange={(e) => updateXYConfig({ ampY: parseFloat(e.target.value) })}
+              className="w-full"
+            />
+          </div>
+          <div className="p-2 rounded-xl bg-studio-900/60 border border-white/[0.06]">
+            <div className="flex justify-between items-center mb-1">
+              <span className="text-slate-400 text-[10px]">Scale</span>
+              <span className="font-mono text-cyan-300 text-[9px]">
+                {xyConfig.overallScale.toFixed(1)}×
+              </span>
+            </div>
+            <input
+              type="range"
+              min="0.4"
+              max="2.0"
+              step="0.05"
+              value={xyConfig.overallScale}
+              onChange={(e) => updateXYConfig({ overallScale: parseFloat(e.target.value) })}
+              className="w-full"
+            />
+          </div>
+        </div>
+
         <div className="p-2.5 rounded-xl bg-studio-900/60 border border-white/[0.06]">
           <div className="flex justify-between items-center mb-1.5">
             <span className="text-slate-300 font-medium">Phase Rotation Velocity</span>
-            <span className="font-mono text-cyan-300 text-[10px] px-1.5 py-0.5 rounded bg-studio-950 border border-white/[0.08]">{xyConfig.phaseSpeed.toFixed(2)}</span>
+            <span className="font-mono text-cyan-300 text-[10px] px-1.5 py-0.5 rounded bg-studio-950 border border-white/[0.08]">
+              {xyConfig.phaseSpeed.toFixed(2)}
+            </span>
           </div>
           <input
             type="range"
@@ -190,7 +253,6 @@ export const XYControlsPanel: React.FC = () => {
           />
         </div>
 
-        {/* Reactive Switches */}
         <div className="grid grid-cols-2 gap-2 pt-1">
           <label className="flex items-center gap-2 cursor-pointer p-2 rounded-lg bg-studio-900/60 border border-white/[0.06] text-slate-300 text-[11px] hover:border-cyan-500/30">
             <input
@@ -212,22 +274,40 @@ export const XYControlsPanel: React.FC = () => {
             <span>Bass Advances Phase</span>
           </label>
         </div>
+
+        {/* Generative Morph Engine */}
+        <label className="flex items-center justify-between cursor-pointer p-2.5 rounded-xl bg-fuchsia-950/25 border border-fuchsia-500/30 text-fuchsia-200 text-[11px] hover:border-fuchsia-400/60">
+          <span className="flex items-center gap-1.5 font-medium">
+            <Sparkles className="w-3.5 h-3.5 text-fuchsia-400" />
+            <span>Generative Auto-Morph Engine</span>
+          </span>
+          <input
+            type="checkbox"
+            checked={xyConfig.generativeMode}
+            onChange={(e) => updateXYConfig({ generativeMode: e.target.checked })}
+            className="rounded bg-studio-800 border-white/[0.1] text-fuchsia-500 focus:ring-0"
+          />
+        </label>
       </div>
 
       {/* ================= 3. BEAM STYLE & LUMINESCENCE ================= */}
       <div className="space-y-3 pt-3 border-t border-white/[0.08]">
         <span className="text-[10px] font-mono uppercase text-cyan-400 font-bold tracking-wider block">
-          3. Beam Style & Phosphor Bloom
+          3. Electron Beam & Phosphor Dwell
         </span>
 
         <div>
-          <label className="text-slate-300 text-[11px] block mb-1.5 font-medium">Beam Shader Profile</label>
+          <label className="text-slate-300 text-[11px] block mb-1.5 font-medium">
+            Beam Shader Profile
+          </label>
           <div className="grid grid-cols-2 gap-1.5">
             {[
               { id: 'neon', label: 'Neon Bloom' },
               { id: 'gradient', label: 'Spectral Gradient' },
               { id: 'multiline', label: 'Multi-Phase Beam' },
-              { id: 'solid', label: 'Solid Vector Trace' },
+              { id: 'solid', label: 'Solid Vector' },
+              { id: 'soft', label: 'Soft Diffused' },
+              { id: 'particle', label: 'Particle Stream' },
             ].map((b) => (
               <button
                 key={b.id}
@@ -247,7 +327,9 @@ export const XYControlsPanel: React.FC = () => {
         <div className="p-2.5 rounded-xl bg-studio-900/60 border border-white/[0.06]">
           <div className="flex justify-between items-center mb-1.5">
             <span className="text-slate-300 font-medium">Vector Beam Thickness</span>
-            <span className="font-mono text-cyan-300 text-[10px] px-1.5 py-0.5 rounded bg-studio-950 border border-white/[0.08]">{xyConfig.thickness.toFixed(1)} px</span>
+            <span className="font-mono text-cyan-300 text-[10px] px-1.5 py-0.5 rounded bg-studio-950 border border-white/[0.08]">
+              {xyConfig.thickness.toFixed(1)} px
+            </span>
           </div>
           <input
             type="range"
@@ -263,11 +345,13 @@ export const XYControlsPanel: React.FC = () => {
         <div className="p-2.5 rounded-xl bg-studio-900/60 border border-white/[0.06]">
           <div className="flex justify-between items-center mb-1.5">
             <span className="text-slate-300 font-medium">Luminescent Glow Intensity</span>
-            <span className="font-mono text-cyan-300 text-[10px] px-1.5 py-0.5 rounded bg-studio-950 border border-white/[0.08]">{xyConfig.glowIntensity.toFixed(1)}×</span>
+            <span className="font-mono text-cyan-300 text-[10px] px-1.5 py-0.5 rounded bg-studio-950 border border-white/[0.08]">
+              {xyConfig.glowIntensity.toFixed(1)}×
+            </span>
           </div>
           <input
             type="range"
-            min="0.2"
+            min="0.0"
             max="2.0"
             step="0.1"
             value={xyConfig.glowIntensity}
@@ -279,17 +363,51 @@ export const XYControlsPanel: React.FC = () => {
         <div className="p-2.5 rounded-xl bg-studio-900/60 border border-white/[0.06]">
           <div className="flex justify-between items-center mb-1.5">
             <span className="text-slate-300 font-medium">Phosphor Persistence (Trails)</span>
-            <span className="font-mono text-cyan-300 text-[10px] px-1.5 py-0.5 rounded bg-studio-950 border border-white/[0.08]">{Math.round(xyConfig.trailPersistence * 100)}%</span>
+            <span className="font-mono text-cyan-300 text-[10px] px-1.5 py-0.5 rounded bg-studio-950 border border-white/[0.08]">
+              {Math.round(xyConfig.trailPersistence * 100)}%
+            </span>
           </div>
           <input
             type="range"
-            min="0.1"
+            min="0.05"
             max="0.96"
             step="0.02"
             value={xyConfig.trailPersistence}
             onChange={(e) => updateXYConfig({ trailPersistence: parseFloat(e.target.value) })}
             className="w-full"
           />
+        </div>
+
+        {/* Trajectory Gradient Toggle & 3-Stop Pickers */}
+        <div className="p-2.5 rounded-xl bg-studio-900/60 border border-white/[0.06] space-y-2">
+          <label className="flex items-center justify-between cursor-pointer text-slate-300 text-[11px]">
+            <span className="font-medium">3-Stop Trajectory Gradient</span>
+            <input
+              type="checkbox"
+              checked={xyConfig.gradientAlongCurve}
+              onChange={(e) => updateXYConfig({ gradientAlongCurve: e.target.checked })}
+              className="rounded bg-studio-800 border-white/[0.1] text-cyan-500 focus:ring-0"
+            />
+          </label>
+          {(xyConfig.gradientAlongCurve || xyConfig.beamStyle === 'gradient') && (
+            <div className="grid grid-cols-3 gap-2 pt-1">
+              {[
+                { key: 'gradientStartColor', label: 'Start', val: xyConfig.gradientStartColor || '#00f0ff' },
+                { key: 'gradientMidColor', label: 'Mid', val: xyConfig.gradientMidColor || '#a855f7' },
+                { key: 'gradientEndColor', label: 'End', val: xyConfig.gradientEndColor || '#ff007f' },
+              ].map((stop) => (
+                <div key={stop.key} className="text-center">
+                  <input
+                    type="color"
+                    value={stop.val}
+                    onChange={(e) => updateXYConfig({ [stop.key]: e.target.value })}
+                    className="w-full h-6 rounded border border-white/[0.1] bg-transparent cursor-pointer"
+                  />
+                  <span className="text-[9px] font-mono text-slate-500">{stop.label}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-2 pt-1">
@@ -300,7 +418,7 @@ export const XYControlsPanel: React.FC = () => {
               onChange={(e) => updateXYConfig({ reactiveLineWidth: e.target.checked })}
               className="rounded bg-studio-800 border-white/[0.1] text-cyan-500 focus:ring-0"
             />
-            <span>Bass Modulates Width</span>
+            <span>Bass Width</span>
           </label>
 
           <label className="flex items-center gap-2 cursor-pointer p-2 rounded-lg bg-studio-900/60 border border-white/[0.06] text-slate-300 text-[11px] hover:border-cyan-500/30">
@@ -310,19 +428,21 @@ export const XYControlsPanel: React.FC = () => {
               onChange={(e) => updateXYConfig({ velocityModulation: e.target.checked })}
               className="rounded bg-studio-800 border-white/[0.1] text-cyan-500 focus:ring-0"
             />
-            <span>Velocity Luminance</span>
+            <span>Velocity Dwell</span>
           </label>
         </div>
       </div>
 
-      {/* ================= 4. DISTORTION & KALEIDOSCOPE SYMMETRY ================= */}
+      {/* ================= 4. DISTORTION, SYMMETRY & CAMERA ================= */}
       <div className="space-y-3 pt-3 border-t border-white/[0.08]">
         <span className="text-[10px] font-mono uppercase text-cyan-400 font-bold tracking-wider block">
-          4. Radial Symmetry & Non-Linear Warp
+          4. Symmetry, Warp & View Camera
         </span>
 
         <div>
-          <label className="text-slate-300 text-[11px] block mb-1.5 font-medium">Kaleidoscope Radial Symmetry</label>
+          <label className="text-slate-300 text-[11px] block mb-1.5 font-medium">
+            Kaleidoscope Radial Symmetry
+          </label>
           <div className="grid grid-cols-8 gap-1">
             {SYMMETRIES.map((sym) => (
               <button
@@ -342,7 +462,9 @@ export const XYControlsPanel: React.FC = () => {
 
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <label className="text-slate-300 text-[11px] block mb-1.5 font-medium">Warp Distortion</label>
+            <label className="text-slate-300 text-[11px] block mb-1.5 font-medium">
+              Warp Distortion
+            </label>
             <select
               value={xyConfig.distortionType}
               onChange={(e) => updateXYConfig({ distortionType: e.target.value as XYDistortionType })}
@@ -351,13 +473,15 @@ export const XYControlsPanel: React.FC = () => {
               <option value="none">None (Clean)</option>
               <option value="radial">Radial Swirl</option>
               <option value="wave">Waveform Ripple</option>
-              <option value="noise">Procedural Noise</option>
+              <option value="noise">Harmonic Noise</option>
               <option value="frequency">FFT Harmonics</option>
             </select>
           </div>
 
           <div>
-            <label className="text-slate-300 text-[11px] block mb-1.5 font-medium">Strength</label>
+            <label className="text-slate-300 text-[11px] block mb-1.5 font-medium">
+              Strength ({Math.round(xyConfig.distortionAmount * 100)}%)
+            </label>
             <input
               type="range"
               min="0.0"
@@ -391,13 +515,169 @@ export const XYControlsPanel: React.FC = () => {
             <span>Mirror Reflection</span>
           </label>
         </div>
+
+        {xyConfig.polarMode && (
+          <div className="p-2.5 rounded-xl bg-studio-900/60 border border-white/[0.06]">
+            <div className="flex justify-between items-center mb-1">
+              <span className="text-slate-300 text-[11px]">Polar Harmonic Rings</span>
+              <span className="font-mono text-cyan-300 text-[10px]">{xyConfig.polarRings}</span>
+            </div>
+            <input
+              type="range"
+              min="1"
+              max="8"
+              step="1"
+              value={xyConfig.polarRings}
+              onChange={(e) => updateXYConfig({ polarRings: parseInt(e.target.value, 10) })}
+              className="w-full"
+            />
+          </div>
+        )}
+
+        {/* Camera Zoom & Spin */}
+        <div className="grid grid-cols-2 gap-2">
+          <div className="p-2 rounded-xl bg-studio-900/60 border border-white/[0.06]">
+            <div className="flex justify-between items-center mb-1">
+              <span className="text-slate-400 text-[10px]">Zoom</span>
+              <span className="font-mono text-cyan-300 text-[10px]">
+                {Math.round((xyConfig.zoom || 1) * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min="0.4"
+              max="2.5"
+              step="0.05"
+              value={xyConfig.zoom || 1}
+              onChange={(e) => updateXYConfig({ zoom: parseFloat(e.target.value) })}
+              className="w-full"
+            />
+          </div>
+          <div className="p-2 rounded-xl bg-studio-900/60 border border-white/[0.06]">
+            <div className="flex justify-between items-center mb-1">
+              <span className="text-slate-400 text-[10px]">Spin Speed</span>
+              <span className="font-mono text-cyan-300 text-[10px]">
+                {(xyConfig.rotationSpeed || 0).toFixed(2)}
+              </span>
+            </div>
+            <input
+              type="range"
+              min="-1.0"
+              max="1.0"
+              step="0.05"
+              value={xyConfig.rotationSpeed || 0}
+              onChange={(e) => updateXYConfig({ rotationSpeed: parseFloat(e.target.value) })}
+              className="w-full"
+            />
+          </div>
+        </div>
+
+        <button
+          onClick={resetXYCamera}
+          className="w-full py-1.5 rounded-lg bg-studio-900 hover:bg-studio-850 border border-white/[0.08] text-slate-400 hover:text-cyan-300 text-[10px] font-mono flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+        >
+          <RotateCcw className="w-3 h-3" />
+          <span>Center XY Camera (Zoom 100%, Pan 0,0)</span>
+        </button>
       </div>
 
-      {/* ================= 5. CURATED XY PRESETS ================= */}
+      {/* ================= 5. MULTI-LAYER XY ORBITS ================= */}
+      <div className="space-y-2.5 pt-3 border-t border-white/[0.08]">
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-mono uppercase text-cyan-400 font-bold tracking-wider flex items-center gap-1">
+            <Layers className="w-3.5 h-3.5" />
+            <span>5. Multi-Layer XY Orbits</span>
+          </span>
+          <button
+            onClick={addXYLayer}
+            className="flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 text-[10px] font-mono cursor-pointer transition-all"
+          >
+            <Plus className="w-3 h-3" />
+            <span>Add Orbit</span>
+          </button>
+        </div>
+
+        {xyConfig.layers.length === 0 && (
+          <p className="text-[10px] text-slate-500 font-mono">
+            Stack secondary harmonic orbits over the primary beam.
+          </p>
+        )}
+
+        {xyConfig.layers.map((layer) => (
+          <div
+            key={layer.id}
+            className="p-2.5 rounded-xl bg-studio-900/80 border border-white/[0.08] space-y-2"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => updateXYLayer(layer.id, { enabled: !layer.enabled })}
+                  className="text-slate-400 hover:text-white cursor-pointer"
+                >
+                  {layer.enabled ? (
+                    <Eye className="w-3.5 h-3.5 text-cyan-400" />
+                  ) : (
+                    <EyeOff className="w-3.5 h-3.5 text-slate-600" />
+                  )}
+                </button>
+                <span className="font-medium text-slate-200 text-[11px]">{layer.name}</span>
+              </div>
+              <button
+                onClick={() => removeXYLayer(layer.id)}
+                className="text-slate-500 hover:text-rose-400 p-0.5 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 text-[10px]">
+              <div>
+                <label className="text-slate-400 block mb-0.5">Color</label>
+                <input
+                  type="color"
+                  value={layer.color}
+                  onChange={(e) => updateXYLayer(layer.id, { color: e.target.value })}
+                  className="w-full h-6 rounded border border-white/[0.1] bg-transparent cursor-pointer"
+                />
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-0.5">Scale ({layer.scale.toFixed(1)})</label>
+                <input
+                  type="range"
+                  min="0.3"
+                  max="1.6"
+                  step="0.1"
+                  value={layer.scale}
+                  onChange={(e) => updateXYLayer(layer.id, { scale: parseFloat(e.target.value) })}
+                  className="w-full mt-1.5"
+                />
+              </div>
+              <div>
+                <label className="text-slate-400 block mb-0.5">
+                  {layer.freqRatioX}:{layer.freqRatioY}
+                </label>
+                <input
+                  type="range"
+                  min="1"
+                  max="8"
+                  step="1"
+                  value={layer.freqRatioY}
+                  onChange={(e) =>
+                    updateXYLayer(layer.id, { freqRatioY: parseInt(e.target.value, 10) })
+                  }
+                  className="w-full mt-1.5"
+                />
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* ================= 6. CURATED XY PRESETS ================= */}
       <div className="space-y-3 pt-3 border-t border-white/[0.08]">
         <div className="flex items-center justify-between">
           <span className="text-[10px] font-mono uppercase text-cyan-400 font-bold tracking-wider">
-            5. Flagship XY Presets
+            6. Flagship XY Presets
           </span>
           <span className="text-[10px] font-mono text-slate-400">{XY_FLAGSHIP_PRESETS.length}</span>
         </div>
