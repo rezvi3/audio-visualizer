@@ -52,20 +52,22 @@ export class AudioAnalysisEngine {
     analyserR?: AnalyserNode
   ) {
     this.analyser = analyser;
-    this.analyser.fftSize = 2048;
+    if (!this.analyser.fftSize) {
+      this.analyser.fftSize = 2048;
+    }
     this.analyser.smoothingTimeConstant = 0.4;
     this.fftSize = this.analyser.fftSize;
     this.sampleRate = sampleRate;
 
     this.analyserL = analyserL || null;
     this.analyserR = analyserR || null;
-    if (this.analyserL) this.analyserL.fftSize = 2048;
-    if (this.analyserR) this.analyserR.fftSize = 2048;
 
     const binCount = this.analyser.frequencyBinCount;
+    const binCountL = this.analyserL ? this.analyserL.frequencyBinCount : binCount;
+    const binCountR = this.analyserR ? this.analyserR.frequencyBinCount : binCount;
     this.timeDomainBuffer = new Float32Array(binCount);
-    this.timeDomainBufferL = new Float32Array(binCount);
-    this.timeDomainBufferR = new Float32Array(binCount);
+    this.timeDomainBufferL = new Float32Array(binCountL);
+    this.timeDomainBufferR = new Float32Array(binCountR);
     this.frequencyBuffer = new Uint8Array(binCount);
     this.normalizedFreqBuffer = new Float32Array(binCount);
 
@@ -75,8 +77,8 @@ export class AudioAnalysisEngine {
   public setStereoAnalysers(analyserL: AnalyserNode, analyserR: AnalyserNode) {
     this.analyserL = analyserL;
     this.analyserR = analyserR;
-    this.analyserL.fftSize = 2048;
-    this.analyserR.fftSize = 2048;
+    this.timeDomainBufferL = new Float32Array(analyserL.frequencyBinCount);
+    this.timeDomainBufferR = new Float32Array(analyserR.frequencyBinCount);
   }
 
   public updateSampleRate(sampleRate: number) {
@@ -184,22 +186,26 @@ export class AudioAnalysisEngine {
     let dotLR = 0;
     let peak = 0;
     const len = this.timeDomainBuffer.length;
+    const stereoLen = Math.min(len, this.timeDomainBufferL.length, this.timeDomainBufferR.length);
 
     for (let i = 0; i < len; i++) {
       const val = this.timeDomainBuffer[i];
-      const valL = this.timeDomainBufferL[i];
-      const valR = this.timeDomainBufferR[i];
       const absVal = Math.abs(val);
       if (absVal > peak) peak = absVal;
       sumSquares += val * val;
+    }
+
+    for (let i = 0; i < stereoLen; i++) {
+      const valL = this.timeDomainBufferL[i];
+      const valR = this.timeDomainBufferR[i];
       sumSqL += valL * valL;
       sumSqR += valR * valR;
       dotLR += valL * valR;
     }
 
     const rawRms = Math.min(1.0, Math.sqrt(sumSquares / len) * 2.0 * gainScale);
-    const rawRmsL = Math.min(1.0, Math.sqrt(sumSqL / len) * 2.2 * gainScale);
-    const rawRmsR = Math.min(1.0, Math.sqrt(sumSqR / len) * 2.2 * gainScale);
+    const rawRmsL = Math.min(1.0, Math.sqrt(sumSqL / Math.max(1, stereoLen)) * 2.2 * gainScale);
+    const rawRmsR = Math.min(1.0, Math.sqrt(sumSqR / Math.max(1, stereoLen)) * 2.2 * gainScale);
     const rawVolume = Math.min(1.0, peak * gainScale);
 
     const denomLR = Math.sqrt(sumSqL * sumSqR);

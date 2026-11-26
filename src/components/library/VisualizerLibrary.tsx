@@ -50,6 +50,9 @@ const OSCILLOSCOPE_MODES: ModeItem[] = [
 ];
 
 const OTHER_VISUALIZERS: VisualizerItem[] = [
+  { id: 'goniometer', name: 'Stereo Goniometer', desc: 'M/S phase vectorscope & correlation', category: 'spectral', icon: Compass },
+  { id: 'spectrogram', name: '3D Waterfall FFT', desc: 'Logarithmic frequency sonogram', category: '3d', icon: Waves },
+  { id: 'harmonic-mandala', name: 'Cymatic Mandala', desc: 'Chladni standing-wave nodal plate', category: 'generative', icon: Sun },
   { id: 'spectrum-bars', name: 'Master Spectrum', desc: '64-band equalizer with peak decay', category: 'spectral', icon: BarChart2 },
   { id: 'circular-spectrum', name: 'Circular EQ', desc: '360° radial frequency equalizer', category: 'spectral', icon: Disc },
   { id: 'particle-field', name: 'Particle Field', desc: 'Dynamic velocity audio particles', category: 'generative', icon: Sparkles },

@@ -142,6 +142,55 @@ export const XYControlsPanel: React.FC = () => {
           </div>
         </div>
 
+        {/* Interactive 2D XY Harmonic Kaoss Pad */}
+        <div className="p-2.5 rounded-xl bg-studio-950/90 border border-cyan-500/25 space-y-1.5">
+          <div className="flex items-center justify-between text-[10px] font-mono">
+            <span className="text-cyan-300 uppercase font-semibold">Live XY Harmonic Pad</span>
+            <span className="text-slate-400">
+              {xyConfig.freqRatioX.toFixed(1)} : {xyConfig.freqRatioY.toFixed(1)}
+            </span>
+          </div>
+          <div
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              const rect = e.currentTarget.getBoundingClientRect();
+              const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+              const ny = Math.max(0, Math.min(1, 1 - (e.clientY - rect.top) / rect.height));
+              updateXYConfig({
+                freqRatioX: Number((1 + nx * 7).toFixed(1)),
+                freqRatioY: Number((1 + ny * 7).toFixed(1)),
+                ratioPreset: 'custom',
+              });
+            }}
+            onPointerMove={(e) => {
+              if (e.buttons !== 1) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+              const ny = Math.max(0, Math.min(1, 1 - (e.clientY - rect.top) / rect.height));
+              updateXYConfig({
+                freqRatioX: Number((1 + nx * 7).toFixed(1)),
+                freqRatioY: Number((1 + ny * 7).toFixed(1)),
+                phaseX: Number((nx * Math.PI).toFixed(2)),
+                ratioPreset: 'custom',
+              });
+            }}
+            className="relative h-24 w-full rounded-lg bg-studio-900 studio-graticule border border-white/[0.08] cursor-crosshair overflow-hidden touch-none"
+            title="Drag across pad to sweep X/Y harmonic ratios in real time"
+          >
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+              <div className="w-full h-[1px] bg-cyan-400/15" />
+              <div className="absolute h-full w-[1px] bg-cyan-400/15" />
+            </div>
+            <div
+              className="absolute w-3.5 h-3.5 rounded-full bg-cyan-400 border-2 border-white shadow-[0_0_12px_rgba(0,240,255,0.95)] -translate-x-1/2 translate-y-1/2 pointer-events-none"
+              style={{
+                left: `${Math.max(0, Math.min(100, ((xyConfig.freqRatioX - 1) / 7) * 100))}%`,
+                bottom: `${Math.max(0, Math.min(100, ((xyConfig.freqRatioY - 1) / 7) * 100))}%`,
+              }}
+            />
+          </div>
+        </div>
+
         <div className="grid grid-cols-2 gap-3">
           <div className="p-2.5 rounded-xl bg-studio-900/60 border border-white/[0.06]">
             <div className="flex justify-between items-center mb-1.5">

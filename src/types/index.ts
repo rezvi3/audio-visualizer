@@ -27,12 +27,15 @@ export interface AudioAnalysis {
 export type DemoTrackId = 'synthwave' | 'xy-harmonics' | 'bass-lab';
 
 export type VisualizerType =
-  | 'xy-oscilloscope'  // FLAGSHIP: Dedicated XY Oscilloscope / Lissajous Visualizer
+  | 'xy-oscilloscope'     // FLAGSHIP: Dedicated XY Oscilloscope / Lissajous Visualizer
   | 'oscilloscope'
   | 'circular-oscilloscope'
   | 'radial'
   | 'spectrum-bars'
   | 'circular-spectrum'
+  | 'spectrogram'         // NEW: Real-time Waterfall Frequency Sonogram
+  | 'goniometer'          // NEW: Broadcast M/S Stereo Phase Vectorscope
+  | 'harmonic-mandala'    // NEW: Cymatic Chladni Standing-Wave Interference
   | 'particle-field'
   | 'lissajous'
   | 'wave-tunnel'
@@ -104,41 +107,41 @@ export interface XYOscilloscopeConfig {
   beamStyle: XYBeamStyle;
 
   // Mathematical Lissajous Parameters
-  freqRatioX: number;             // e.g. 1.0, 2.0, 3.0...
-  freqRatioY: number;             // e.g. 1.0, 2.0, 3.0, 4.0, 5.0...
-  ratioPreset: string;            // '1:1', '1:2', '2:3', '3:4', '3:5', '4:5', '5:6', '5:7', '7:8', 'custom'
-  reactiveFrequencyRatio: boolean;// whether audio smoothly shifts the ratio
+  freqRatioX: number;
+  freqRatioY: number;
+  ratioPreset: string;
+  reactiveFrequencyRatio: boolean;
 
   // Phase & Amplitude
-  phaseX: number;                 // 0 -> 2*PI
-  phaseY: number;                 // 0 -> 2*PI
-  phaseSpeed: number;             // auto-animation speed (-2.0 -> 2.0)
-  reactivePhase: boolean;         // audio (bass/mid) advances phase
+  phaseX: number;
+  phaseY: number;
+  phaseSpeed: number;
+  reactivePhase: boolean;
 
-  ampX: number;                   // 0.1 -> 3.0
-  ampY: number;                   // 0.1 -> 3.0
-  overallScale: number;           // 0.2 -> 3.0
+  ampX: number;
+  ampY: number;
+  overallScale: number;
 
   // Dynamics & Velocity
-  thickness: number;              // 1.0 -> 15.0 px
-  reactiveLineWidth: boolean;     // bass/treble modulates line thickness
-  velocityModulation: boolean;    // velocity modulates phosphor dwell brightness/width
+  thickness: number;
+  reactiveLineWidth: boolean;
+  velocityModulation: boolean;
 
   // Distortion & Geometry
   distortionType: XYDistortionType;
-  distortionAmount: number;       // 0.0 -> 1.0
-  polarMode: boolean;             // Cartesian -> Polar mapping
-  polarRings: number;             // 1 -> 8
+  distortionAmount: number;
+  polarMode: boolean;
+  polarRings: number;
 
   // Symmetry & Kaleidoscope
   symmetry: XYSymmetryMode;
   kaleidoscope: boolean;
 
   // Visual Effects & Beam
-  glowIntensity: number;          // 0.0 -> 2.0
-  glowRadius: number;             // 5 -> 60 px
-  trailPersistence: number;       // 0.0 -> 0.98
-  beamDecay: number;              // electron phosphor fade
+  glowIntensity: number;
+  glowRadius: number;
+  trailPersistence: number;
+  beamDecay: number;
 
   // Color & Gradient
   gradientAlongCurve: boolean;
@@ -148,14 +151,14 @@ export interface XYOscilloscopeConfig {
 
   // Particle Emission
   particleEmission: boolean;
-  particleRate: number;           // 10 -> 200
+  particleRate: number;
 
   // Camera / View Transform
-  zoom: number;                   // 0.5 -> 3.0
-  panX: number;                   // -300 -> 300
-  panY: number;                   // -300 -> 300
-  rotation: number;               // 0 -> 360 deg
-  rotationSpeed: number;          // -2.0 -> 2.0
+  zoom: number;
+  panX: number;
+  panY: number;
+  rotation: number;
+  rotationSpeed: number;
   beatRotationImpulse: boolean;
 
   // Multi-layer
@@ -163,7 +166,7 @@ export interface XYOscilloscopeConfig {
 
   // Generative Morphing
   generativeMode: boolean;
-  generativeMorphSpeed: number;   // 0.1 -> 2.0
+  generativeMorphSpeed: number;
 }
 
 export interface ColorPalette {
@@ -183,6 +186,8 @@ export interface EffectsConfig {
   chromaticAberration: number; // 0.0 -> 1.0
   distortion: number;          // 0.0 -> 1.0
   noise: number;               // 0.0 -> 1.0 (CRT scanlines & grain)
+  webglShaders?: boolean;      // Hardware-accelerated WebGL2 CRT bloom & dispersion
+  crtCurvature?: number;       // 0.0 -> 0.5 analog CRT barrel lens warp
   particles: boolean;          // overlay particles
   particleCount: number;       // 50 -> 500
   symmetry: number;            // 1, 2, 4, 6, 8
@@ -218,12 +223,12 @@ export interface WaveformLayer {
 
 export interface OscilloscopeConfig {
   mode: OscilloscopeMode;
-  waveHeight: number;        // amplitude multiplier (0.1 -> 5.0)
-  thickness: number;         // line width in pixels (1 -> 15)
-  density: number;           // sample resolution step (1 -> 8)
-  triggerStabilize?: boolean;// rising-edge zero-crossing lock
+  waveHeight: number;
+  thickness: number;
+  density: number;
+  triggerStabilize?: boolean;
   layers: WaveformLayer[];
-  fill: boolean;             // whether to fill below curve
+  fill: boolean;
   fillOpacity: number;
   glowStrength: number;
   radialRadius: number;
@@ -247,7 +252,7 @@ export interface AudioTrackInfo {
   duration: number;
   sampleRate: number;
   channels: number;
-  sourceType: 'file' | 'synth' | 'mic';
+  sourceType: 'file' | 'synth' | 'mic' | 'tab';
   demoId?: DemoTrackId;
 }
 

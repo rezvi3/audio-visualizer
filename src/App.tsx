@@ -12,12 +12,26 @@ import { useAudioStore } from './state/useAudioStore';
 import { useVisualizerStore } from './state/useVisualizerStore';
 import { audioEngine } from './audio/AudioEngine';
 
-const SHOWCASE_ANCHORS = new Set(['#hero', '#proof', '#stage', '#diagram', '#finishes', '#specs', '#close']);
+const SHOWCASE_ANCHORS = new Set([
+  '#hero',
+  '#proof',
+  '#stage',
+  '#diagram',
+  '#bench',
+  '#finishes',
+  '#specs',
+  '#close',
+]);
 
 export const App: React.FC = () => {
   const [viewMode, setViewMode] = useState<'showcase' | 'studio'>(() => {
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
+      const patch = urlParams.get('patch');
+      if (patch) {
+        useVisualizerStore.getState().applyShareablePatch(patch);
+        return 'studio';
+      }
       if (urlParams.get('mode') === 'studio' || window.location.hash === '#studio') {
         return 'studio';
       }
@@ -55,8 +69,23 @@ export const App: React.FC = () => {
     window.history.pushState(null, '', '#studio');
   }, []);
 
+  const openStudioWithRatio = useCallback((rx: number, ry: number) => {
+    const vStore = useVisualizerStore.getState();
+    vStore.setVisualizer('xy-oscilloscope');
+    vStore.updateXYConfig({
+      sourceMode: 'synthesized',
+      freqRatioX: rx,
+      freqRatioY: ry,
+      ratioPreset: `${rx}:${ry}`,
+      reactiveFrequencyRatio: false,
+    });
+    setViewMode('studio');
+    window.history.pushState(null, '', '#studio');
+  }, []);
+
   const openShowcase = useCallback(() => {
-    if (audioEngine.getIsPlaying() && useAudioStore.getState().audioSourceType !== 'mic') {
+    const srcType = useAudioStore.getState().audioSourceType;
+    if (audioEngine.getIsPlaying() && srcType !== 'mic' && srcType !== 'tab') {
       audioEngine.pause();
       useAudioStore.getState().setIsPlaying(false);
     }
@@ -85,7 +114,7 @@ export const App: React.FC = () => {
 
       if (e.code === 'Space') {
         e.preventDefault();
-        if (aStore.audioSourceType === 'mic') return;
+        if (aStore.audioSourceType === 'mic' || aStore.audioSourceType === 'tab') return;
         if (aStore.isPlaying) {
           audioEngine.pause();
           aStore.setIsPlaying(false);
@@ -163,7 +192,12 @@ export const App: React.FC = () => {
   };
 
   if (viewMode === 'showcase') {
-    return <ShowcasePage onOpenStudio={openStudio} />;
+    return (
+      <ShowcasePage
+        onOpenStudio={openStudio}
+        onOpenStudioWithRatio={openStudioWithRatio}
+      />
+    );
   }
 
   return (

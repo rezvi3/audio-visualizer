@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Activity,
   Sparkles,
@@ -12,6 +12,9 @@ import {
   BarChart2,
   Waves,
   Keyboard,
+  Share2,
+  Check,
+  Compass,
 } from 'lucide-react';
 import { useVisualizerStore } from '../../state/useVisualizerStore';
 import { useAudioStore } from '../../state/useAudioStore';
@@ -46,7 +49,22 @@ export const Header: React.FC<HeaderProps> = ({ onBackToShowcase, onOpenShortcut
     toggleLibrary,
     inspectorCollapsed,
     toggleInspector,
+    encodeShareablePatch,
   } = useVisualizerStore();
+
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const handleSharePatch = async () => {
+    try {
+      const token = encodeShareablePatch();
+      const shareUrl = `${window.location.origin}${window.location.pathname}?mode=studio&patch=${token}#studio`;
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2200);
+    } catch (e) {
+      console.error('Clipboard copy failed', e);
+    }
+  };
 
   const { trackInfo, isPlaying, audioSourceType } = useAudioStore();
   const activePreset = presets.find((p) => p.id === activePresetId);
@@ -161,6 +179,19 @@ export const Header: React.FC<HeaderProps> = ({ onBackToShowcase, onOpenShortcut
             <BarChart2 className="w-3 h-3" />
             <span>SPECTRUM</span>
           </button>
+
+          <button
+            onClick={() => setVisualizer('goniometer')}
+            className={`flex items-center gap-1 px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+              visualizer === 'goniometer'
+                ? 'bg-cyan-500 text-slate-950 font-bold shadow-[0_0_12px_rgba(0,240,255,0.4)]'
+                : 'text-slate-400 hover:text-cyan-300 hover:bg-studio-850'
+            }`}
+            title="Mid/Side Stereo Phase Vectorscope"
+          >
+            <Compass className="w-3 h-3" />
+            <span>M/S SCOPE</span>
+          </button>
         </div>
 
         <div className="flex items-center gap-2 px-3 py-1 rounded-lg bg-studio-900/90 border border-white/[0.08] text-xs">
@@ -213,6 +244,19 @@ export const Header: React.FC<HeaderProps> = ({ onBackToShowcase, onOpenShortcut
             <Keyboard className="w-4 h-4" />
           </button>
         )}
+
+        <button
+          onClick={handleSharePatch}
+          className={`hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-mono transition-all cursor-pointer ${
+            copiedLink
+              ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+              : 'bg-studio-900 border-white/[0.08] text-slate-300 hover:text-cyan-300 hover:bg-studio-850'
+          }`}
+          title="Copy Shareable Patch URL to Clipboard"
+        >
+          {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+          <span className="hidden xl:inline text-[10px]">{copiedLink ? 'COPIED' : 'SHARE'}</span>
+        </button>
 
         <button
           onClick={() => setExportModalOpen(true)}

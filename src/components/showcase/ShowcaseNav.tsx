@@ -43,6 +43,7 @@ export const ShowcaseNav: React.FC<ShowcaseNavProps> = ({ onOpenStudio }) => {
             ['proof', 'PROOF'],
             ['stage', 'STAGE'],
             ['diagram', 'DIAGRAM'],
+            ['bench', 'LIVE BENCH'],
             ['finishes', 'FINISHES'],
             ['specs', 'SPECIFICATION'],
           ].map(([id, label]) => (

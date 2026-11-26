@@ -29,12 +29,14 @@ export const VisualizerCanvas: React.FC = () => {
 
   const [fps, setFps] = useState(60);
   const [resolution, setResolution] = useState({ width: 0, height: 0 });
+  const [webglReady, setWebglReady] = useState(false);
   const [graticule, setGraticule] = useState<GraticuleMode>('off');
   const [aspectGuide, setAspectGuide] = useState<AspectGuide>('off');
 
   const {
     visualizer,
     xyConfig,
+    effects,
     updateXYConfig,
     resetXYCamera,
     presets,
@@ -84,6 +86,7 @@ export const VisualizerCanvas: React.FC = () => {
     const engine = new VisualizerEngine(canvas);
     engineRef.current = engine;
     setActiveVisualizerEngine(engine);
+    setWebglReady(engine.isWebGLSupported());
 
     // Pre-allocated idle buffers so zero-allocation contract holds even before AudioContext starts
     const idleWave = new Float32Array(1024);
@@ -357,6 +360,11 @@ export const VisualizerCanvas: React.FC = () => {
         <div className="pointer-events-none hidden sm:flex px-2.5 py-1 rounded-lg bg-studio-900/85 backdrop-blur-md border border-white/[0.08] text-[10px] sm:text-[11px] font-mono text-slate-400 shadow-sm">
           {resolution.width} × {resolution.height}
         </div>
+        {webglReady && effects.webglShaders !== false && !effects.transparentBg && (
+          <div className="pointer-events-none hidden md:flex px-2 py-1 rounded-lg bg-cyan-950/75 backdrop-blur-md border border-cyan-500/30 text-[9px] font-mono text-cyan-300 tracking-wider uppercase shadow-sm">
+            WEBGL2 HDR
+          </div>
+        )}
         {cameraMoved && (
           <button
             onClick={resetXYCamera}

@@ -1,7 +1,7 @@
 {
   "name": "oscillo-studio",
   "private": true,
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "OSCILLO — Precision Acoustic Transducer Showcase & Flagship Audio-Reactive XY Oscilloscope Studio",
   "type": "module",
   "repository": {

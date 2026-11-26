@@ -10,6 +10,24 @@ export const PALETTES: Record<string, ColorPalette> = {
     glow: '#00f0ff',
     accent: '#00ff88',
   },
+  p31: {
+    id: 'p31',
+    name: 'Tektronix P31 Green',
+    primary: '#38ff8e',
+    secondary: '#10b981',
+    background: '#030906',
+    glow: '#38ff8e',
+    accent: '#d1fae5',
+  },
+  amberCrt: {
+    id: 'amberCrt',
+    name: 'HP 1978 Amber CRT',
+    primary: '#ffb000',
+    secondary: '#ff6a00',
+    background: '#0a0602',
+    glow: '#ff9500',
+    accent: '#ffe8a3',
+  },
   cyberpunk: {
     id: 'cyberpunk',
     name: 'Night City',
@@ -90,5 +108,5 @@ export const PALETTES: Record<string, ColorPalette> = {
     background: '#040714',
     glow: '#00a8ff',
     accent: '#fbc531',
-  }
+  },
 };

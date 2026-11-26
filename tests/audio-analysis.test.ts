@@ -94,6 +94,24 @@ describe('AudioAnalysisEngine & Procedural Synth Suite', () => {
     expect(high.rms).toBeGreaterThan(low.rms);
   });
 
+  it('supports high-resolution 4096-point FFT (2048 frequency bins)', () => {
+    const mock4096 = {
+      fftSize: 4096,
+      frequencyBinCount: 2048,
+      smoothingTimeConstant: 0.35,
+      getFloatTimeDomainData: (arr: Float32Array) => {
+        for (let i = 0; i < arr.length; i++) arr[i] = Math.sin(i * 0.02) * 0.5;
+      },
+      getByteFrequencyData: (arr: Uint8Array) => arr.fill(100),
+    } as unknown as AnalyserNode;
+
+    const engine = new AudioAnalysisEngine(mock4096, 48000, mock4096, mock4096);
+    const res = engine.analyze(baseReactivity, 2.0);
+    expect(res.frequencyData.length).toBe(2048);
+    expect(res.waveform.length).toBe(2048);
+    expect(res.waveformLeft?.length).toBe(2048);
+  });
+
   it('synthesizes all 3 built-in stereo demo tracks cleanly without NaNs or clipping', () => {
     const mockCtx = {
       sampleRate: 8000,

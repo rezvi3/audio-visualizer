@@ -20,9 +20,11 @@ describe('Presets, XY State Persistence, and JSON Import/Export', () => {
     }
   });
 
-  it('provides all standard color palettes', () => {
+  it('provides all standard and vintage CRT color palettes', () => {
     const requiredPalettes = [
       'neon',
+      'p31',
+      'amberCrt',
       'cyberpunk',
       'synthwave',
       'fire',
@@ -86,5 +88,15 @@ describe('Presets, XY State Persistence, and JSON Import/Export', () => {
     const importResult = store.importCustomPresetsJSON(exportedJson);
     expect(importResult.imported).toBeGreaterThanOrEqual(1);
     expect(importResult.error).toBeUndefined();
+
+    // Shareable URL Patch token round-trip
+    store.updateXYConfig({ freqRatioX: 7, freqRatioY: 8, beamStyle: 'particle' });
+    const patchToken = store.encodeShareablePatch();
+    expect(patchToken.length).toBeGreaterThan(20);
+    store.updateXYConfig({ freqRatioX: 1, freqRatioY: 2, beamStyle: 'solid' });
+    expect(store.applyShareablePatch(patchToken)).toBe(true);
+    expect(useVisualizerStore.getState().xyConfig.freqRatioX).toBe(7);
+    expect(useVisualizerStore.getState().xyConfig.freqRatioY).toBe(8);
+    expect(useVisualizerStore.getState().xyConfig.beamStyle).toBe('particle');
   });
 });

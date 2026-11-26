@@ -1,10 +1,10 @@
-# OSCILLO — Audio-Reactive XY Oscilloscope Studio (v2.0)
+# OSCILLO — Audio-Reactive XY Oscilloscope Studio (v3.0)
 
-A dual-mode creative engineering platform combining an **achromatic, poster-scale technical transducer showcase** with a **broadcast-grade, real-time audio-reactive XY Lissajous & oscilloscope visualizer studio**.
+A dual-mode creative engineering platform combining an **achromatic, poster-scale technical transducer showcase** (complete with a live interactive Lissajous bench) with a **broadcast-grade, WebGL2-accelerated real-time XY Lissajous & oscilloscope visualizer studio**.
 
 **Live Studio:** https://rezvi3.github.io/audio-visualizer/
 
-Built with **React 19**, **TypeScript 5.9**, **Tailwind CSS**, **Zustand 5**, and the **Web Audio API**.
+Built with **React 19**, **TypeScript 5.9**, **WebGL2 GLSL Shaders**, **Tailwind CSS**, **Zustand 5**, and the **Web Audio API (4096-pt / 2048-bin FFT)**.
 
 ---
 
@@ -40,20 +40,24 @@ The **XY Oscilloscope** models an analog cathode-ray vector monitor plotting con
 - **Authentic CRT Velocity-Modulated Dwell**: Computes instantaneous beam travel speed ($v = \sqrt{\Delta x^2 + \Delta y^2}$) so slow cusps concentrate phosphor luminance and width while fast jumps taper naturally.
 - **Generative Auto-Morph & Non-Linear Warps**: Continuous harmonic ratio evolution, radial swirls, waveform ripples, band-limited harmonic noise, FFT deformation, Polar ($R/\theta$) ring projection, and $1\times$–$16\times$ Kaleidoscope symmetry.
 - **Multi-Layer XY Orbits**: Stack independent secondary XY harmonic orbits with custom per-axis signal sources, colors, scales, and ratios.
-- **Interactive Viewport Camera**: Direct mouse-drag panning, scroll-wheel zooming (`35%`–`300%`), and double-click camera reset right on the canvas, plus CRT Cyan/Green/Amber graticule reticles and `16:9` / `9:16` / `1:1` framing guides.
-- **15 Curated Flagship XY Presets**: *Classic Lissajous, Neon Heart, Infinite Loop, Crystal, Aurora, Cyber Tunnel, Kaleidoscope, Electric Flower, Plasma Orbit, Quantum Wave, Bass Reactor, Stereo Pulse, Dream Spiral, Digital DNA,* and *Hyper Geometry*.
+- **Interactive 2D XY Harmonic Kaoss Pad & Viewport Camera**: Sweep $f_x : f_y$ ratios live on a tactile 2D graticule pad, drag-pan and scroll-zoom (`35%`–`300%`) directly on the canvas, toggle CRT Cyan/Green/Amber reticles, and share exact patches with one-click **Shareable Patch URLs**.
+- **20 Curated Flagship XY Presets & 12 Palettes**: Including *Classic Lissajous, Neon Heart, Infinite Loop, Crystal, Aurora, Cyber Tunnel, Kaleidoscope, Electric Flower, Plasma Orbit, Quantum Wave, Bass Reactor, Stereo Pulse, Dream Spiral, Digital DNA, Hyper Geometry, Tektronix P31 (1978), Amber Oscillograph, Sacred Mandala, Gravitational Lensing,* and *Supernova Core*.
 
 ---
 
-## 🎛️ Studio Audio, Visualizers & Video Export
+## 🎛️ Studio Audio, WebGL2 Shaders, Visualizers & 4K Export
 
-- **3 Built-In Zero-Setup Procedural Synth Tracks**:
-  1. **Cyber Horizon (124 BPM Synthwave)** — Punchy 808 kicks, quadrature bass, and stereo ping-pong arpeggios.
-  2. **Oscilloscope Music (XY Vector Suite)** — True phase-locked stereo $X(t)/Y(t)$ harmonic synthesis where the audio signal itself draws rotating 3D Lissajous knots, 5-petal polar roses, epitrochoids, and torus projections in Stereo XY mode.
-  3. **Sub-Bass Transient Lab (140 BPM)** — Halftime 808 sub-drops and sharp transient percussion for beat shockwave testing.
-- **Drag-and-Drop Audio & Live Mic**: Drop any `MP3`, `WAV`, `FLAC`, `OGG`, or `AAC` file anywhere into the studio, adjust playback speed (`0.75×`–`1.5×`), or switch to zero-feedback Live Microphone input.
-- **Triggered Time-Domain & 3D Visualizers**: 10 oscilloscope modes with **Rising-Edge Zero-Crossing Trigger stabilization** and smooth quadratic Bezier fluid splines, plus Master 64-Band Spectrum, Circular EQ, Particle Field, 3D Wave Tunnel, Frequency Rings, and Synthwave Horizon Grid.
-- **Post-Processing FX & JSON Preset Vault**: Chromatic aberration, CRT scanlines, atmospheric dust, beat camera shake, custom preset saving (full XY + waveform state), and one-click JSON import/export.
+- **4 Audio Input Modes (Zero-Setup to Live Broadcast)**:
+  1. **3 Built-In Procedural Synth Suites**: *Cyber Horizon (124 BPM Synthwave)*, *Oscilloscope Music (XY Vector Suite)*, and *Sub-Bass Transient Lab (140 BPM)*.
+  2. **Drag-and-Drop Audio Files**: Instant decoding for `MP3`, `WAV`, `FLAC`, `OGG`, and `AAC` with `0.75×`–`1.5×` speed control.
+  3. **Live Browser Tab / System Stereo Stream (`Tab Audio`)**: Capture live YouTube, Spotify, SoundCloud, or web DAW stereo audio directly into True Stereo XY without room-mic noise or speaker echo.
+  4. **Live Microphone Input**: Zero-feedback line-in for DJ/VJ sets.
+- **20 Total Visualizer Engines**:
+  - Flagship XY Lissajous Vector Synthesizer
+  - **Broadcast Stereo Goniometer (M/S Phase Vectorscope)**, **3D Perspective Waterfall FFT Spectrogram**, and **Cymatic Chladni Nodal Mandala**
+  - 10 Triggered Time-Domain Oscilloscope Modes (with Rising-Edge Zero-Crossing Lock & Bezier Fluid Splines)
+  - Master 64-Band Spectrum, Circular EQ, Particle Field, 3D Wave Tunnel, Frequency Rings, and Synthwave Horizon Grid
+- **WebGL2 GPU CRT Shader Pipeline**: Custom GLSL ES 3.00 fragment shader delivering multi-tap HDR phosphor bloom, radial RGB chromatic dispersion, CRT scanline grill, and adjustable analog barrel curvature (with automatic 2D fallback and alpha-export bypass).
 - **Pixel-Exact Video Export Studio**: Locks internal canvas buffers to exact target dimensions (**4K UHD `3840×2160`**, **1080p Full HD `1920×1080`**, **Vertical `1080×1920`**, **Square `1080×1080`**) at `24/30/60 FPS` up to `28 Mbps` in **WebM (VP9 + Opus with optional Alpha Transparency)** or **MP4 (H.264)**.
 
 ---

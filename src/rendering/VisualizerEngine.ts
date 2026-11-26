@@ -9,6 +9,7 @@ import {
   XYOscilloscopeConfig,
 } from '../types';
 import { IVisualizerRenderer, RenderContext } from './types';
+import { WebGLPostProcessor } from './WebGLPostProcessor';
 import { OscilloscopeRenderer } from '../visualizers/oscilloscope/OscilloscopeRenderer';
 import { XYOscilloscopeRenderer } from '../visualizers/oscilloscope/XYOscilloscopeRenderer';
 import { SpectrumBarsRenderer } from '../visualizers/spectrum/SpectrumBarsRenderer';
@@ -17,6 +18,9 @@ import { ParticleFieldRenderer } from '../visualizers/particles/ParticleFieldRen
 import { WaveTunnelRenderer } from '../visualizers/tunnel/WaveTunnelRenderer';
 import { FrequencyRingsRenderer } from '../visualizers/radial/FrequencyRingsRenderer';
 import { ReactiveGridRenderer } from '../visualizers/waveform/ReactiveGridRenderer';
+import { GoniometerRenderer } from '../visualizers/goniometer/GoniometerRenderer';
+import { SpectrogramWaterfallRenderer } from '../visualizers/spectrogram/SpectrogramWaterfallRenderer';
+import { HarmonicMandalaRenderer } from '../visualizers/mandala/HarmonicMandalaRenderer';
 
 interface AmbientDust {
   x: number;
@@ -38,6 +42,7 @@ const STANDALONE_OSC_MODE_MAP: Partial<Record<VisualizerType, OscilloscopeMode>>
 export class VisualizerEngine {
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
+  private webglPost: WebGLPostProcessor;
 
   private renderers: Map<VisualizerType, IVisualizerRenderer> = new Map();
   private oscilloscopeRenderer: OscilloscopeRenderer;
@@ -49,7 +54,6 @@ export class VisualizerEngine {
   private resolutionLocked = false;
   private savedViewportSize: { width: number; height: number; dpr: number } | null = null;
 
-  // Ambient overlay particles for standard visualizers when effects.particles is enabled
   private ambientDust: AmbientDust[] = [];
 
   constructor(canvas: HTMLCanvasElement) {
@@ -57,6 +61,7 @@ export class VisualizerEngine {
     const context = canvas.getContext('2d', { alpha: true });
     if (!context) throw new Error('Could not get 2D canvas context');
     this.ctx = context;
+    this.webglPost = new WebGLPostProcessor();
 
     this.xyOscilloscopeRenderer = new XYOscilloscopeRenderer();
     this.oscilloscopeRenderer = new OscilloscopeRenderer();
@@ -72,6 +77,9 @@ export class VisualizerEngine {
 
     this.renderers.set('spectrum-bars', new SpectrumBarsRenderer());
     this.renderers.set('circular-spectrum', new CircularSpectrumRenderer());
+    this.renderers.set('spectrogram', new SpectrogramWaterfallRenderer());
+    this.renderers.set('goniometer', new GoniometerRenderer());
+    this.renderers.set('harmonic-mandala', new HarmonicMandalaRenderer());
     this.renderers.set('particle-field', new ParticleFieldRenderer());
     this.renderers.set('wave-tunnel', new WaveTunnelRenderer());
     this.renderers.set('frequency-rings', new FrequencyRingsRenderer());
@@ -89,6 +97,10 @@ export class VisualizerEngine {
     }
   }
 
+  public isWebGLSupported(): boolean {
+    return this.webglPost.isAvailable();
+  }
+
   public resize(width: number, height: number, dpr = window.devicePixelRatio || 1) {
     if (width <= 0 || height <= 0) return;
     if (this.resolutionLocked) {
@@ -99,10 +111,6 @@ export class VisualizerEngine {
     this.applyDimensions(width, height, dpr, true);
   }
 
-  /**
-   * Locks internal render buffer to exact target export resolution (e.g. 1920x1080 or 3840x2160)
-   * while keeping CSS fit inside the preview viewport cleanly.
-   */
   public lockExportResolution(targetWidth: number, targetHeight: number) {
     this.resolutionLocked = true;
     this.canvas.width = targetWidth;
@@ -110,7 +118,6 @@ export class VisualizerEngine {
     this.logicalWidth = targetWidth;
     this.logicalHeight = targetHeight;
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    // Fit visually inside container with aspect ratio preserved during recording
     this.canvas.style.width = 'auto';
     this.canvas.style.height = 'auto';
     this.canvas.style.maxWidth = '100%';
@@ -192,7 +199,6 @@ export class VisualizerEngine {
       ctx.translate(-cx, -cy);
     }
 
-    // Resolve standalone oscilloscope aliases cleanly
     const mappedMode = STANDALONE_OSC_MODE_MAP[visualizer];
     const effectiveOscConfig = mappedMode
       ? { ...oscilloscopeConfig, mode: mappedMode }
@@ -215,7 +221,7 @@ export class VisualizerEngine {
     if (visualizer === 'xy-oscilloscope') {
       this.xyOscilloscopeRenderer.render(renderContext);
       ctx.restore();
-      this.applyPostProcessing(ctx, width, height, analysis, colors, effects);
+      this.applyPostProcessing(ctx, width, height, analysis, colors, effects, timestamp / 1000);
       return;
     }
 
@@ -247,8 +253,8 @@ export class VisualizerEngine {
 
     ctx.restore();
 
-    // 6. Post-Processing FX (Chromatic Aberration & CRT Scanlines/Noise)
-    this.applyPostProcessing(ctx, width, height, analysis, colors, effects);
+    // 6. Hardware-Accelerated WebGL2 Shader Post-Processing (with 2D fallback)
+    this.applyPostProcessing(ctx, width, height, analysis, colors, effects, timestamp / 1000);
   }
 
   private renderAmbientParticles(
@@ -260,7 +266,10 @@ export class VisualizerEngine {
     effects: EffectsConfig,
     deltaTime: number
   ) {
-    const count = Math.min(this.ambientDust.length, Math.floor((effects.particleCount || 120) * 0.45));
+    const count = Math.min(
+      this.ambientDust.length,
+      Math.floor((effects.particleCount || 120) * 0.45)
+    );
     const speedBoost = 1 + analysis.bass * 2.2 + (analysis.beat ? analysis.beatStrength * 2.5 : 0);
 
     ctx.save();
@@ -272,7 +281,13 @@ export class VisualizerEngine {
       ctx.fillStyle = i % 2 === 0 ? colors.primary : colors.accent;
       ctx.globalAlpha = p.alpha * (0.35 + analysis.rms * 0.65);
       ctx.beginPath();
-      ctx.arc(p.x * width, p.y * height, p.size * (1 + analysis.beatStrength * 0.6), 0, Math.PI * 2);
+      ctx.arc(
+        p.x * width,
+        p.y * height,
+        p.size * (1 + analysis.beatStrength * 0.6),
+        0,
+        Math.PI * 2
+      );
       ctx.fill();
     }
     ctx.restore();
@@ -284,16 +299,34 @@ export class VisualizerEngine {
     height: number,
     analysis: AudioAnalysis,
     colors: ColorPalette,
-    effects: EffectsConfig
+    effects: EffectsConfig,
+    timeSeconds: number
   ) {
-    // Chromatic Aberration fringe shift on strong aberration settings
-    if (
-      effects.chromaticAberration > 0.08 &&
-      !effects.transparentBg &&
-      typeof ctx.drawImage === 'function'
-    ) {
-      const shift =
-        effects.chromaticAberration * (2.5 + analysis.beatStrength * 4.5);
+    if (effects.transparentBg) return;
+
+    const useWebGL =
+      effects.webglShaders !== false &&
+      this.webglPost.isAvailable() &&
+      (effects.glow > 0.1 ||
+        effects.chromaticAberration > 0.04 ||
+        effects.noise > 0.02 ||
+        (effects.crtCurvature ?? 0) > 0.01);
+
+    if (useWebGL) {
+      const applied = this.webglPost.process(this.canvas, ctx, width, height, {
+        bloom: effects.glow * 0.55,
+        aberration: effects.chromaticAberration,
+        scanlines: effects.noise,
+        curvature: effects.crtCurvature ?? 0,
+        beatStrength: analysis.beatStrength,
+        time: timeSeconds,
+      });
+      if (applied) return;
+    }
+
+    // 2D Canvas Fallback when WebGL2 is disabled or unavailable
+    if (effects.chromaticAberration > 0.08 && typeof ctx.drawImage === 'function') {
+      const shift = effects.chromaticAberration * (2.5 + analysis.beatStrength * 4.5);
       ctx.save();
       ctx.globalCompositeOperation = 'screen';
       ctx.globalAlpha = Math.min(0.22, effects.chromaticAberration * 0.25);
@@ -301,8 +334,7 @@ export class VisualizerEngine {
       ctx.restore();
     }
 
-    // Subtle CRT Phosphor Scanlines when noise > 0.02
-    if (effects.noise > 0.02 && !effects.transparentBg) {
+    if (effects.noise > 0.02) {
       ctx.save();
       ctx.fillStyle = colors.background || '#000000';
       ctx.globalAlpha = Math.min(0.28, effects.noise * 0.45);
@@ -315,7 +347,6 @@ export class VisualizerEngine {
   }
 }
 
-// Singleton accessor hook for export engine resolution locking
 let activeVisualizerEngineInstance: VisualizerEngine | null = null;
 export function setActiveVisualizerEngine(engine: VisualizerEngine | null) {
   activeVisualizerEngineInstance = engine;

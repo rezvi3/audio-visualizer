@@ -73,6 +73,8 @@ interface VisualizerState {
   deleteCustomPreset: (id: string) => void;
   exportCustomPresetsJSON: () => string;
   importCustomPresetsJSON: (json: string) => { imported: number; error?: string };
+  encodeShareablePatch: () => string;
+  applyShareablePatch: (token: string) => boolean;
   randomize: () => void;
   randomizeXY: () => void;
   resetCurrent: () => void;
@@ -473,6 +475,46 @@ export const useVisualizerStore = create<VisualizerState>((set, get) => ({
       return { imported: deduped.length };
     } catch {
       return { imported: 0, error: 'Invalid JSON file format.' };
+    }
+  },
+
+  encodeShareablePatch: () => {
+    const s = get();
+    const compact = {
+      v: s.visualizer,
+      o: s.oscilloscopeConfig,
+      x: s.xyConfig,
+      c: s.colors,
+      e: s.effects,
+      r: s.reactivity,
+    };
+    const json = JSON.stringify(compact);
+    const b64 = btoa(encodeURIComponent(json))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+    return b64;
+  },
+
+  applyShareablePatch: (token) => {
+    try {
+      const padded = token.replace(/-/g, '+').replace(/_/g, '/');
+      const json = decodeURIComponent(atob(padded));
+      const parsed = JSON.parse(json);
+      if (!parsed || typeof parsed !== 'object') return false;
+
+      set((s) => ({
+        visualizer: parsed.v || s.visualizer,
+        oscilloscopeConfig: parsed.o ? { ...s.oscilloscopeConfig, ...parsed.o } : s.oscilloscopeConfig,
+        xyConfig: parsed.x ? { ...s.xyConfig, ...parsed.x } : s.xyConfig,
+        colors: parsed.c ? { ...s.colors, ...parsed.c } : s.colors,
+        effects: parsed.e ? { ...s.effects, ...parsed.e } : s.effects,
+        reactivity: parsed.r ? { ...s.reactivity, ...parsed.r } : s.reactivity,
+        activeTab: (parsed.v || s.visualizer) === 'xy-oscilloscope' ? 'xy' : 'mode',
+      }));
+      return true;
+    } catch {
+      return false;
     }
   },
 

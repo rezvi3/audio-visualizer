@@ -15,8 +15,8 @@ export class AudioEngine {
   // Source nodes
   private bufferSource: AudioBufferSourceNode | null = null;
   private currentBuffer: AudioBuffer | null = null;
-  private micStream: MediaStream | null = null;
-  private micSource: MediaStreamAudioSourceNode | null = null;
+  private externalStream: MediaStream | null = null;
+  private externalSource: MediaStreamAudioSourceNode | null = null;
 
   // Playback tracking
   private isPlaying = false;
@@ -45,16 +45,17 @@ export class AudioEngine {
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       this.ctx = new AudioCtx();
 
+      // 4096-point FFT yields TRUE 2048 frequency bins (~10.7Hz sub-bass precision)
       this.analyser = this.ctx.createAnalyser();
-      this.analyser.fftSize = 2048;
+      this.analyser.fftSize = 4096;
       this.analyser.smoothingTimeConstant = 0.35;
 
       this.analyserL = this.ctx.createAnalyser();
-      this.analyserL.fftSize = 2048;
+      this.analyserL.fftSize = 4096;
       this.analyserL.smoothingTimeConstant = 0.2;
 
       this.analyserR = this.ctx.createAnalyser();
-      this.analyserR.fftSize = 2048;
+      this.analyserR.fftSize = 4096;
       this.analyserR.smoothingTimeConstant = 0.2;
 
       this.splitter = this.ctx.createChannelSplitter(2);
@@ -96,6 +97,7 @@ export class AudioEngine {
     this.init();
     if (!this.ctx) throw new Error('AudioContext failed to initialize');
 
+    this.disableExternalStream();
     this.stop();
     const spec = DEMO_TRACKS.find((d) => d.id === trackId) || DEMO_TRACKS[0];
     const demoBuffer = generateDemoAudioBuffer(this.ctx, spec.duration, spec.id);
@@ -117,6 +119,7 @@ export class AudioEngine {
     this.init();
     if (!this.ctx) throw new Error('AudioContext failed to initialize');
 
+    this.disableExternalStream();
     this.stop();
     const arrayBuffer = await file.arrayBuffer();
     const decodedBuffer = await this.ctx.decodeAudioData(arrayBuffer);
@@ -138,11 +141,8 @@ export class AudioEngine {
     if (!this.ctx || !this.analyser) throw new Error('AudioContext not ready');
 
     this.stop();
+    this.disableExternalStream();
     this.currentBuffer = null;
-
-    if (this.micStream) {
-      this.micStream.getTracks().forEach((track) => track.stop());
-    }
 
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -152,14 +152,7 @@ export class AudioEngine {
       },
       video: false,
     });
-    this.micStream = stream;
-    this.micSource = this.ctx.createMediaStreamSource(stream);
-    // Connect directly to analysers ONLY (not speakers) to prevent feedback loops
-    this.micSource.connect(this.analyser);
-    if (this.splitter) {
-      this.micSource.connect(this.splitter);
-    }
-    this.isPlaying = true;
+    this.connectLiveStream(stream, false);
 
     return {
       name: 'Live Microphone Input',
@@ -170,19 +163,106 @@ export class AudioEngine {
     };
   }
 
+  /**
+   * Captures live stereo audio from another browser tab or system output (e.g., YouTube, Spotify, SoundCloud, DAW)
+   * via getDisplayMedia without routing back to local speakers (preventing double-monitoring echo).
+   */
+  public async enableTabAudio(onStreamEnded?: () => void): Promise<AudioTrackInfo> {
+    this.init();
+    if (!this.ctx || !this.analyser) throw new Error('AudioContext not ready');
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      throw new Error('Browser Tab Audio capture is not supported in this browser');
+    }
+
+    this.stop();
+    this.disableExternalStream();
+    this.currentBuffer = null;
+
+    const rawStream = await navigator.mediaDevices.getDisplayMedia({
+      video: true,
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+      } as MediaTrackConstraints,
+    });
+
+    const audioTracks = rawStream.getAudioTracks();
+    // Immediately stop video capture track to save CPU/GPU & respect privacy; we only need stereo audio!
+    rawStream.getVideoTracks().forEach((vt) => vt.stop());
+
+    if (audioTracks.length === 0) {
+      throw new Error('No audio track shared — enable "Share tab audio" in the picker');
+    }
+
+    const audioOnlyStream = new MediaStream(audioTracks);
+    audioTracks[0].onended = () => {
+      this.disableExternalStream();
+      this.onEndedCallbacks.forEach((cb) => cb());
+      onStreamEnded?.();
+    };
+
+    this.connectLiveStream(audioOnlyStream, true);
+
+    const trackLabel = audioTracks[0].label || 'System / Browser Tab Audio';
+    return {
+      name: trackLabel,
+      duration: 0,
+      sampleRate: this.ctx.sampleRate,
+      channels: audioTracks[0].getSettings()?.channelCount || 2,
+      sourceType: 'tab',
+    };
+  }
+
+  private connectLiveStream(stream: MediaStream, routeToRecorder: boolean) {
+    if (!this.ctx || !this.analyser) return;
+    // Disconnect analyser -> gainNode while external live stream is active so local speakers don't echo/feedback!
+    try {
+      this.analyser.disconnect();
+    } catch {
+      // ignore
+    }
+
+    this.externalStream = stream;
+    this.externalSource = this.ctx.createMediaStreamSource(stream);
+    this.externalSource.connect(this.analyser);
+    if (this.splitter) {
+      this.externalSource.connect(this.splitter);
+    }
+    if (routeToRecorder && this.mediaStreamDest) {
+      this.externalSource.connect(this.mediaStreamDest);
+    }
+    this.isPlaying = true;
+  }
+
+  private ensureMasterSpeakerRouting() {
+    if (!this.analyser || !this.gainNode) return;
+    try {
+      this.analyser.disconnect();
+    } catch {
+      // ignore
+    }
+    this.analyser.connect(this.gainNode);
+  }
+
   public disableMicrophone() {
-    if (this.micStream) {
-      this.micStream.getTracks().forEach((track) => track.stop());
-      this.micStream = null;
+    this.disableExternalStream();
+  }
+
+  public disableExternalStream() {
+    if (this.externalStream) {
+      this.externalStream.getTracks().forEach((track) => track.stop());
+      this.externalStream = null;
     }
-    if (this.micSource) {
+    if (this.externalSource) {
       try {
-        this.micSource.disconnect();
+        this.externalSource.disconnect();
       } catch {
-        // ignore already disconnected
+        // ignore
       }
-      this.micSource = null;
+      this.externalSource = null;
     }
+    this.ensureMasterSpeakerRouting();
     this.isPlaying = false;
   }
 
@@ -190,6 +270,8 @@ export class AudioEngine {
     this.init();
     if (!this.ctx || !this.analyser || !this.currentBuffer) return;
     if (this.isPlaying) return;
+
+    this.ensureMasterSpeakerRouting();
 
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
@@ -225,6 +307,7 @@ export class AudioEngine {
 
   public pause() {
     if (!this.isPlaying) return;
+    if (this.externalSource) return;
     this.pauseOffset = this.getCurrentTime();
     if (this.bufferSource) {
       const src = this.bufferSource;
@@ -242,7 +325,11 @@ export class AudioEngine {
   }
 
   public stop() {
-    this.pause();
+    if (this.externalSource) {
+      this.disableExternalStream();
+    } else {
+      this.pause();
+    }
     this.pauseOffset = 0;
     this.cachedAnalysis = null;
     this.analysisEngine?.reset();
@@ -269,8 +356,7 @@ export class AudioEngine {
 
   public setPlaybackRate(rate: number) {
     const clamped = Math.max(0.5, Math.min(2.0, rate));
-    if (this.ctx && this.isPlaying && !this.micSource) {
-      // Anchor current buffer position before changing rate
+    if (this.ctx && this.isPlaying && !this.externalSource) {
       this.startBufferOffset = this.getCurrentTime();
       this.startCtxTime = this.ctx.currentTime;
       if (this.bufferSource) {
@@ -309,7 +395,7 @@ export class AudioEngine {
   }
 
   public getCurrentTime(): number {
-    if (this.micSource) return 0;
+    if (this.externalSource) return 0;
     if (!this.ctx || !this.currentBuffer) return 0;
 
     if (this.isPlaying) {
@@ -331,10 +417,6 @@ export class AudioEngine {
     return this.isPlaying;
   }
 
-  /**
-   * Computes (or returns current-frame cached) audio analysis so multiple UI listeners
-   * never double-advance smoothing envelopes or beat decay within the same 60fps frame.
-   */
   public getAnalysis(config: AudioReactivityConfig): AudioAnalysis | null {
     if (!this.analysisEngine) return null;
     const now = performance.now();
@@ -401,5 +483,4 @@ export class AudioEngine {
   }
 }
 
-// Global singleton instance for app-wide audio routing
 export const audioEngine = new AudioEngine();

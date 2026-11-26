@@ -10,7 +10,7 @@ interface AudioState {
   isMuted: boolean;
   isLooping: boolean;
   trackInfo: AudioTrackInfo | null;
-  audioSourceType: 'demo' | 'file' | 'mic';
+  audioSourceType: 'demo' | 'file' | 'mic' | 'tab';
   demoTrackId: DemoTrackId;
   isLoading: boolean;
   error: string | null;
@@ -24,7 +24,7 @@ interface AudioState {
   toggleMute: () => void;
   setIsLooping: (isLooping: boolean) => void;
   setTrackInfo: (trackInfo: AudioTrackInfo | null) => void;
-  setAudioSourceType: (type: 'demo' | 'file' | 'mic') => void;
+  setAudioSourceType: (type: 'demo' | 'file' | 'mic' | 'tab') => void;
   setDemoTrackId: (id: DemoTrackId) => void;
   setIsLoading: (isLoading: boolean) => void;
   setError: (error: string | null) => void;

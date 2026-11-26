@@ -8,6 +8,7 @@ import {
   Upload,
   Music,
   Mic,
+  MonitorSpeaker,
   Repeat,
 } from 'lucide-react';
 import { useAudioStore } from '../../state/useAudioStore';
@@ -157,7 +158,7 @@ export const PlaybackTimeline: React.FC = () => {
 
   const handleToggleMic = async () => {
     if (audioSourceType === 'mic' && isPlaying) {
-      audioEngine.disableMicrophone();
+      audioEngine.disableExternalStream();
       handleLoadDemoTrack(demoTrackId, false);
     } else {
       try {
@@ -174,8 +175,32 @@ export const PlaybackTimeline: React.FC = () => {
     }
   };
 
+  const handleToggleTabAudio = async () => {
+    if (audioSourceType === 'tab' && isPlaying) {
+      audioEngine.disableExternalStream();
+      handleLoadDemoTrack(demoTrackId, false);
+    } else {
+      try {
+        setError(null);
+        const track = await audioEngine.enableTabAudio(() => {
+          handleLoadDemoTrack(demoTrackId, false);
+        });
+        setTrackInfo(track);
+        setAudioSourceType('tab');
+        setWaveformPeaks([]);
+        setIsPlaying(true);
+      } catch (err: unknown) {
+        console.error(err);
+        const msg = err instanceof Error ? err.message : 'Tab audio capture cancelled';
+        setError(msg);
+      }
+    }
+  };
+
+  const isLiveExternal = audioSourceType === 'mic' || audioSourceType === 'tab';
+
   const handleTogglePlay = () => {
-    if (audioSourceType === 'mic') return;
+    if (isLiveExternal) return;
 
     if (isPlaying) {
       audioEngine.pause();
@@ -187,7 +212,11 @@ export const PlaybackTimeline: React.FC = () => {
   };
 
   const handleStop = () => {
-    if (audioSourceType === 'mic') return;
+    if (isLiveExternal) {
+      audioEngine.disableExternalStream();
+      handleLoadDemoTrack(demoTrackId, false);
+      return;
+    }
     audioEngine.stop();
     setIsPlaying(false);
     setCurrentTime(0);
@@ -306,6 +335,12 @@ export const PlaybackTimeline: React.FC = () => {
           </div>
         )}
 
+        {audioSourceType === 'tab' && (
+          <div className="absolute inset-0 flex items-center justify-center text-[10px] font-mono text-emerald-300 tracking-wider uppercase pointer-events-none">
+            ● Live Browser Tab / System Stereo Stream Active — True L/R XY Vector Feed
+          </div>
+        )}
+
         {duration > 0 && (
           <div
             className="absolute top-0 bottom-0 left-0 bg-cyan-500/10 pointer-events-none"
@@ -392,6 +427,20 @@ export const PlaybackTimeline: React.FC = () => {
           >
             <Mic className="w-3.5 h-3.5 text-fuchsia-400" />
             <span className="hidden sm:inline">Mic</span>
+          </button>
+
+          {/* Browser Tab / System Stereo Stream */}
+          <button
+            onClick={handleToggleTabAudio}
+            className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-lg border text-xs font-medium transition-all cursor-pointer ${
+              audioSourceType === 'tab'
+                ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.3)] animate-pulse'
+                : 'bg-studio-900 border-white/[0.08] text-slate-300 hover:bg-studio-850 hover:text-white'
+            }`}
+            title="Capture Live YouTube / Spotify / SoundCloud Browser Tab Stereo Audio"
+          >
+            <MonitorSpeaker className="w-3.5 h-3.5 text-emerald-400" />
+            <span className="hidden lg:inline">Tab Audio</span>
           </button>
         </div>
 

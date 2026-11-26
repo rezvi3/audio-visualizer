@@ -264,8 +264,8 @@ describe('XYOscilloscopeRenderer (Flagship)', () => {
     }
   });
 
-  it('verifies all 15 flagship XY presets exist with complete parameters', () => {
-    expect(XY_FLAGSHIP_PRESETS.length).toBe(15);
+  it('verifies all 20 flagship XY presets exist with complete parameters', () => {
+    expect(XY_FLAGSHIP_PRESETS.length).toBe(20);
 
     const expectedPresetNames = [
       'Classic Lissajous',
@@ -283,6 +283,11 @@ describe('XYOscilloscopeRenderer (Flagship)', () => {
       'Dream Spiral',
       'Digital DNA',
       'Hyper Geometry',
+      'Tektronix P31',
+      'Amber Oscillograph',
+      'Sacred Mandala',
+      'Gravitational Lensing',
+      'Supernova Core',
     ];
 
     for (const name of expectedPresetNames) {

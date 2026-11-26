@@ -705,6 +705,39 @@ export const ControlsInspector: React.FC = () => {
               </div>
             </div>
 
+            <div className="p-2.5 rounded-xl bg-cyan-950/25 border border-cyan-500/30 space-y-2">
+              <label className="flex items-center justify-between cursor-pointer text-cyan-200 text-[11px]">
+                <span className="font-semibold font-mono text-[10px] uppercase">
+                  WebGL2 GPU Shader Pipeline
+                </span>
+                <input
+                  type="checkbox"
+                  checked={effects.webglShaders !== false}
+                  onChange={(e) => updateEffects({ webglShaders: e.target.checked })}
+                  className="rounded bg-studio-800 border-white/[0.1] text-cyan-500 focus:ring-0"
+                />
+              </label>
+              <div>
+                <div className="flex justify-between items-center mb-1">
+                  <span className="text-slate-300 text-[11px]">CRT Barrel Curvature</span>
+                  <span className="font-mono text-cyan-300 text-[10px]">
+                    {Math.round((effects.crtCurvature || 0) * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0.0"
+                  max="0.45"
+                  step="0.05"
+                  value={effects.crtCurvature || 0}
+                  onChange={(e) =>
+                    updateEffects({ crtCurvature: parseFloat(e.target.value) })
+                  }
+                  className="w-full"
+                />
+              </div>
+            </div>
+
             <div className="pt-2 border-t border-white/[0.08] space-y-2">
               <label className="flex items-center gap-2 cursor-pointer p-2 rounded-lg bg-studio-900/60 border border-white/[0.06] text-slate-300 text-[11px] hover:border-cyan-500/30">
                 <input
